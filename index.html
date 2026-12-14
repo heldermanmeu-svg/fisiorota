@@ -580,14 +580,14 @@
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-sm font-medium shadow-lg flex items-center gap-2 animate-fade-in whitespace-nowrap">
-    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400"></i>
-    <span id="toast-text"></span>
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-sm font-medium shadow-lg flex items-center gap-2 animate-fade-in max-w-[92vw]">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toast-text" class="truncate"></span>
   </div>
 
   <script>
     const SUPABASE_URL = 'https://mvbeswqghxmgqxygrkji.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_g82ADlAQb1VS33N4h_j_-g_L6PLQlYh';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12YmVzd3FnaHhtZ3F4eWdya2ppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNTA2NzMsImV4cCI6MjExMjgyNjY3M30.LbcyFLYZLTwPAtzu0qJUR-hx4djwR89Wk2GVcLKsQDA';
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     const DEFAULT_ADDRESS_SUFFIX = ', Presidente Prudente - SP';
@@ -625,6 +625,11 @@
     let confirmingPaymentTarget = null;
     let completingPatientId = null;
     let searchQuery = '';
+
+    function formatSupabaseError(err, fallback) {
+      if (!err) return fallback;
+      return err.message || err.details || err.hint || fallback;
+    }
 
     function setAuthMode(mode) {
       authMode = mode;
@@ -838,7 +843,7 @@
         render();
       } catch (err) {
         console.error('Erro ao carregar dados do Supabase:', err);
-        showToast('Erro ao sincronizar com a nuvem.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao sincronizar com a nuvem.'), true);
       }
     }
 
@@ -996,7 +1001,7 @@
         showToast('Dados de exemplo removidos!');
       } catch (err) {
         console.error(err);
-        showToast('Erro ao remover exemplos.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao remover exemplos.'), true);
       }
     }
 
@@ -1252,7 +1257,7 @@
         }
       } catch (err) {
         console.error('Erro ao salvar Pix:', err);
-        showToast('Erro ao salvar Chave Pix.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar Chave Pix.'), true);
       }
     }
 
@@ -1351,7 +1356,7 @@
       clearTimeout(window.__toastTimer);
       window.__toastTimer = setTimeout(() => {
         toast.classList.add('hidden');
-      }, 2800);
+      }, isError ? 5000 : 2800);
     }
 
     function switchTab(tab) {
@@ -2324,7 +2329,7 @@
         showToast(`Pagamento confirmado via ${method}!`);
       } catch (err) {
         console.error(err);
-        showToast('Erro ao confirmar pagamento.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao confirmar pagamento.'), true);
       }
     }
 
@@ -2404,7 +2409,7 @@
         showToast('Despesa salva na nuvem!');
       } catch (err) {
         console.error(err);
-        showToast('Erro ao salvar despesa.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar despesa.'), true);
       } finally {
         btn.disabled = false;
         btn.textContent = 'Salvar Despesa';
@@ -2429,7 +2434,7 @@
         showToast('Despesa excluída.');
       } catch (err) {
         console.error(err);
-        showToast('Erro ao excluir despesa.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao excluir despesa.'), true);
       }
     }
 
@@ -2742,7 +2747,7 @@
         }
       } catch (err) {
         console.error(err);
-        showToast('Erro ao salvar paciente na nuvem.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar paciente na nuvem.'), true);
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = originalBtnText;
@@ -2767,7 +2772,7 @@
         showToast('Paciente excluído.');
       } catch (err) {
         console.error(err);
-        showToast('Erro ao excluir paciente.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao excluir paciente.'), true);
       }
     }
 
@@ -2826,7 +2831,7 @@
         showToast(`Sessão ${newCount}/${p.packageTotal} concluída!`);
       } catch (err) {
         console.error(err);
-        showToast('Erro ao registrar sessão.', true);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao registrar sessão.'), true);
       } finally {
         btn.disabled = false;
       }
@@ -3177,7 +3182,7 @@
           showToast('Backup importado para a nuvem!');
         } catch (err) {
           console.error(err);
-          alert('Não foi possível importar o arquivo selecionado.');
+          alert('Erro ao importar: ' + formatSupabaseError(err, 'arquivo inválido.'));
         } finally {
           event.target.value = '';
         }
