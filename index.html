@@ -9,30 +9,51 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              50: '#f0fdfa',
-              100: '#ccfbf1',
-              200: '#99f6e4',
-              500: '#14b8a6',
-              600: '#0d9488',
-              700: '#0f766e',
-              800: '#115e59',
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              brand: {
+                50: '#f0fdfa',
+                100: '#ccfbf1',
+                200: '#99f6e4',
+                500: '#14b8a6',
+                600: '#0d9488',
+                700: '#0f766e',
+                800: '#115e59',
+              }
             }
           }
         }
+      };
+    }
+  </script>
+
+  <!-- Lucide Icons com fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script>
+    if (!window.lucide) {
+      document.write('<script src="https://unpkg.com/lucide@latest"><\/script>');
+    }
+    window.safeCreateIcons = function() {
+      try {
+        if (window.lucide && typeof window.lucide.createIcons === 'function') {
+          window.safeCreateIcons();
+        }
+      } catch (e) {
+        console.warn('Lucide warning:', e);
       }
     };
   </script>
 
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-
-  <!-- Supabase JS v2 -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Supabase JS v2 com fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script>
+    if (!window.supabase) {
+      document.write('<script src="https://unpkg.com/@supabase/supabase-js@2"><\/script>');
+    }
+  </script>
 
   <style>
     * {
@@ -65,12 +86,17 @@
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
 
   <!-- Tela de Carregamento Inicial -->
-  <div id="loading-screen" class="fixed inset-0 z-50 bg-slate-50 flex flex-col items-center justify-center p-6">
+  <div id="loading-screen" class="fixed inset-0 z-50 bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
     <div class="w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center shadow-md mb-4 animate-pulse">
       <i data-lucide="activity" class="w-7 h-7"></i>
     </div>
     <h1 class="text-xl font-bold text-slate-900">FisioRota</h1>
-    <p class="text-sm text-slate-500 mt-1">Conectando à nuvem...</p>
+    <p id="loading-status-text" class="text-sm text-slate-500 mt-1">Conectando à nuvem...</p>
+    <p id="loading-error-text" class="hidden text-xs text-rose-600 font-medium mt-3 max-w-xs bg-rose-50 border border-rose-200 rounded-xl p-3"></p>
+    <button id="loading-fallback-btn" type="button" onclick="showAuthScreen()"
+      class="hidden mt-4 px-5 py-3 rounded-2xl bg-brand-600 text-white text-sm font-bold shadow-sm active:scale-95 transition">
+      Ir para a tela de Login
+    </button>
   </div>
 
   <!-- Tela de Login / Criar Conta -->
@@ -595,7 +621,21 @@
   <script>
     const SUPABASE_URL = 'https://mvbeswqghxmgqxygrkji.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12YmVzd3FnaHhtZ3F4eWdya2ppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNTA2NzMsImV4cCI6MjExMjgyNjY3M30.LbcyFLYZLTwPAtzu0qJUR-hx4djwR89Wk2GVcLKsQDA';
-    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let supabaseClient = null;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === 'function') {
+        supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true,
+            lock: async (name, acquireTimeout, fn) => await fn()
+          }
+        });
+      }
+    } catch (initErr) {
+      console.error('Erro ao inicializar Supabase:', initErr);
+    }
 
     const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     const WEEKDAYS_FULL = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
@@ -753,7 +793,7 @@
       document.getElementById('auth-screen').classList.remove('hidden');
       document.getElementById('auth-screen').classList.add('flex');
       setAuthMode(authMode);
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function showAppShell() {
@@ -1159,7 +1199,7 @@
       const modal = document.getElementById('modal-nav');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function closeNavModal() {
@@ -1228,7 +1268,7 @@
       } finally {
         btn.disabled = false;
         btn.innerHTML = origHtml;
-        lucide.createIcons();
+        safeCreateIcons();
       }
     }
 
@@ -1265,7 +1305,7 @@
       const modal = document.getElementById('modal-fuel');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
 
       if (savedKm <= 0) {
         calculateFuelWithGPS();
@@ -1396,7 +1436,7 @@
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<i data-lucide="plus-circle" class="w-5 h-5"></i><span>Lançar KM e Combustível nas Despesas do Mês</span>`;
-        lucide.createIcons();
+        safeCreateIcons();
       }
     }
 
@@ -1624,7 +1664,7 @@
       if (currentTab === 'hoje') container.innerHTML = renderHojeTab();
       else if (currentTab === 'pacientes') container.innerHTML = renderPacientesTab();
       else if (currentTab === 'financeiro') container.innerHTML = renderFinanceiroTab();
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function renderHojeTab() {
@@ -2474,7 +2514,7 @@
       const modal = document.getElementById('modal-confirm-payment');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function closeConfirmPaymentModal() {
@@ -2535,7 +2575,7 @@
       const modal = document.getElementById('modal-expense');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function closeExpenseModal() {
@@ -2753,7 +2793,7 @@
       const modal = document.getElementById('modal-patient');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function closePatientModal() {
@@ -2920,7 +2960,7 @@
       const modal = document.getElementById('modal-complete');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function setCompleteActionType(type) {
@@ -3164,7 +3204,7 @@
       const modal = document.getElementById('modal-details');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      lucide.createIcons();
+      safeCreateIcons();
     }
 
     function closeDetailsModal() {
@@ -3252,23 +3292,56 @@
     }
 
     async function bootstrapApp() {
-      lucide.createIcons();
+      safeCreateIcons();
 
-      supabaseClient.auth.onAuthStateChange((event, session) => {
-        if (event === 'SIGNED_OUT') {
-          unsubscribeRealtime();
-          currentUser = null;
-          showAuthScreen();
-        } else if (event === 'SIGNED_IN' && session?.user && (!currentUser || currentUser.id !== session.user.id)) {
-          onUserAuthenticated(session.user);
+      const fallbackBtn = document.getElementById('loading-fallback-btn');
+      const errBox = document.getElementById('loading-error-text');
+      const statusText = document.getElementById('loading-status-text');
+
+      if (!supabaseClient) {
+        statusText.textContent = 'Falha ao carregar biblioteca de conexão.';
+        errBox.textContent = 'Verifique sua internet e recarregue a página, ou clique abaixo para tentar abrir o login.';
+        errBox.classList.remove('hidden');
+        fallbackBtn.classList.remove('hidden');
+        return;
+      }
+
+      // Garante que nunca fique travado mais de 4 segundos na tela de carregamento
+      const safetyTimer = setTimeout(() => {
+        const loadingEl = document.getElementById('loading-screen');
+        if (loadingEl && !loadingEl.classList.contains('hidden')) {
+          statusText.textContent = 'A conexão demorou mais que o esperado.';
+          fallbackBtn.classList.remove('hidden');
         }
-      });
+      }, 4000);
 
       try {
-        const { data: { session } } = await supabaseClient.auth.getSession();
-        if (session?.user) await onUserAuthenticated(session.user);
-        else showAuthScreen();
+        supabaseClient.auth.onAuthStateChange((event, session) => {
+          if (event === 'SIGNED_OUT') {
+            unsubscribeRealtime();
+            currentUser = null;
+            showAuthScreen();
+          } else if (event === 'SIGNED_IN' && session?.user && (!currentUser || currentUser.id !== session.user.id)) {
+            clearTimeout(safetyTimer);
+            onUserAuthenticated(session.user);
+          }
+        });
+
+        const sessionPromise = supabaseClient.auth.getSession();
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Tempo esgotado ao verificar sessão')), 4500)
+        );
+
+        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
+        clearTimeout(safetyTimer);
+
+        if (session?.user) {
+          await onUserAuthenticated(session.user);
+        } else {
+          showAuthScreen();
+        }
       } catch (err) {
+        clearTimeout(safetyTimer);
         console.error('Erro ao verificar sessão:', err);
         showAuthScreen();
       }
