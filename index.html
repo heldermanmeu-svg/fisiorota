@@ -443,7 +443,7 @@
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-smfont-semibold text-slate-700 mb-1.5">Valor (R$) *</label>
+            <label class="block text-sm font-semibold text-slate-700 mb-1.5">Valor (R$) *</label>
             <input type="number" id="expense-amount" required min="0.01" step="0.01" placeholder="Ex: 150,00"
               class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-base" />
           </div>
@@ -545,4 +545,2736 @@
 
       <div id="auto-fuel-checkbox-wrapper" class="hidden rounded-2xl bg-brand-50 border border-brand-200 p-3">
         <label class="flex items-start gap-2.5 cursor-pointer">
-          <input type="checkbox" id="complete-auto-fuel" checked class="mt-0.5 w-4 h-
+          <input type="checkbox" id="complete-auto-fuel" checked class="mt-0.5 w-4 h-4 accent-brand-600" />
+          <span id="complete-auto-fuel-label" class="text-xs font-semibold text-brand-900"></span>
+        </label>
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold text-slate-700 mb-1.5">Nota rápida de evolução / observação (opcional)</label>
+        <textarea id="complete-note-input" rows="3" placeholder="Ex: Boa evolução, exercícios realizados..."
+          class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-base resize-none"></textarea>
+      </div>
+
+      <div class="flex gap-3 pt-1">
+        <button onclick="closeCompleteModal()"
+          class="flex-1 py-3.5 rounded-2xl border border-slate-200 font-semibold text-slate-700 active:scale-95 transition">
+          Cancelar
+        </button>
+        <button onclick="confirmCompleteSession()" id="complete-submit-btn"
+          class="flex-1 py-3.5 rounded-2xl bg-emerald-600 text-white font-semibold shadow-sm flex items-center justify-center gap-2 active:scale-95 transition">
+          <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+          <span>Confirmar</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Detalhes e Histórico -->
+  <div id="modal-details" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col animate-slide-up shadow-2xl">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div>
+          <h3 id="details-name" class="text-lg font-bold text-slate-900"></h3>
+          <p id="details-sub" class="text-xs text-slate-500"></p>
+        </div>
+        <button onclick="closeDetailsModal()" class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="details-body" class="overflow-y-auto p-5 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-sm font-medium shadow-lg flex items-center gap-2 animate-fade-in max-w-[92vw]">
+    <i data-lucide="check-circle" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+    <span id="toast-text" class="truncate"></span>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://mvbeswqghxmgqxygrkji.supabase.co';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im12YmVzd3FnaHhtZ3F4eWdya2ppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNTA2NzMsImV4cCI6MjExMjgyNjY3M30.LbcyFLYZLTwPAtzu0qJUR-hx4djwR89Wk2GVcLKsQDA';
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const WEEKDAYS_FULL = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+    const WEEKDAY_ORDER = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+    const EXPENSE_CATEGORIES = [
+      'Combustível/Deslocamento',
+      'Materiais/Produtos',
+      'Manutenção/Carro',
+      'Outros'
+    ];
+    const PAYMENT_METHODS = ['Pix', 'Dinheiro', 'Cartão'];
+    const CLIENT_TERMS = ['Paciente', 'Aluno', 'Cliente'];
+
+    let currentUser = null;
+    let realtimeChannel = null;
+    let authMode = 'login';
+
+    let state = {
+      patients: [],
+      expenses: [],
+      renewedCycles: [],
+      hasDemoData: false,
+      settings: {
+        pixKey: '',
+        pixOwner: '',
+        clientTerm: 'Paciente',
+        baseCity: '',
+        fuelConsumption: 10,
+        fuelPrice: 6.19
+      }
+    };
+
+    let currentTab = 'hoje';
+    let selectedDaysForm = [];
+    let selectedPaymentStatusForm = 'paid';
+    let selectedPaymentMethodForm = 'Pix';
+    let selectedExpenseCategory = EXPENSE_CATEGORIES[0];
+    let confirmingPaymentTarget = null;
+    let completingPatientId = null;
+    let completeActionType = 'done';
+    let absenceDeduct = false;
+    let fuelModalPatientId = null;
+    let fuelTripMode = 'roundtrip';
+    let searchQuery = '';
+
+    function getTermSingular() {
+      return state.settings?.clientTerm || 'Paciente';
+    }
+
+    function getTermPlural() {
+      const t = getTermSingular();
+      if (t === 'Paciente') return 'Pacientes';
+      if (t === 'Aluno') return 'Alunos';
+      return 'Clientes';
+    }
+
+    function formatSupabaseError(err, fallback) {
+      if (!err) return fallback;
+      return err.message || err.details || err.hint || fallback;
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      const loginTab = document.getElementById('auth-tab-login');
+      const signupTab = document.getElementById('auth-tab-signup');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      document.getElementById('auth-feedback').classList.add('hidden');
+
+      if (mode === 'login') {
+        loginTab.className = 'py-2.5 rounded-xl text-sm font-bold bg-white text-slate-900 shadow-xs transition';
+        signupTab.className = 'py-2.5 rounded-xl text-sm font-bold text-slate-500 transition';
+        submitBtn.textContent = 'Entrar no FisioRota';
+      } else {
+        signupTab.className = 'py-2.5 rounded-xl text-sm font-bold bg-white text-slate-900 shadow-xs transition';
+        loginTab.className = 'py-2.5 rounded-xl text-sm font-bold text-slate-500 transition';
+        submitBtn.textContent = 'Criar minha conta';
+      }
+    }
+
+    function showAuthFeedback(msg, isError = true) {
+      const el = document.getElementById('auth-feedback');
+      el.textContent = msg;
+      el.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'border-rose-200', 'bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
+      el.classList.add('border');
+      if (isError) {
+        el.classList.add('bg-rose-50', 'text-rose-700', 'border-rose-200');
+      } else {
+        el.classList.add('bg-emerald-50', 'text-emerald-700', 'border-emerald-200');
+      }
+    }
+
+    function translateAuthError(message) {
+      const msg = (message || '').toLowerCase();
+      if (msg.includes('invalid login credentials')) return 'E-mail ou senha incorretos.';
+      if (msg.includes('user already registered')) return 'Este e-mail já está cadastrado. Tente entrar.';
+      if (msg.includes('password should be at least')) return 'A senha deve ter pelo menos 6 caracteres.';
+      if (msg.includes('email not confirmed')) return 'Confirme seu e-mail pelo link enviado antes de entrar.';
+      if (msg.includes('unable to validate email')) return 'Informe um endereço de e-mail válido.';
+      return message || 'Erro ao autenticar. Tente novamente.';
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const btn = document.getElementById('auth-submit-btn');
+
+      btn.disabled = true;
+      btn.textContent = authMode === 'login' ? 'Entrando...' : 'Criando conta...';
+      document.getElementById('auth-feedback').classList.add('hidden');
+
+      try {
+        if (authMode === 'login') {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          if (data?.user) await onUserAuthenticated(data.user);
+        } else {
+          const { data, error } = await supabaseClient.auth.signUp({ email, password });
+          if (error) throw error;
+          if (data?.session && data?.user) {
+            await onUserAuthenticated(data.user);
+            showToast('Conta criada com sucesso!');
+          } else {
+            showAuthFeedback('Conta criada! Verifique sua caixa de e-mail para confirmar o cadastro e depois clique em Entrar.', false);
+            setAuthMode('login');
+          }
+        }
+      } catch (err) {
+        showAuthFeedback(translateAuthError(err.message), true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = authMode === 'login' ? 'Entrar no FisioRota' : 'Criar minha conta';
+      }
+    }
+
+    async function signOut() {
+      if (!confirm('Deseja sair da sua conta?')) return;
+      unsubscribeRealtime();
+      await supabaseClient.auth.signOut();
+      currentUser = null;
+      state = {
+        patients: [],
+        expenses: [],
+        renewedCycles: [],
+        hasDemoData: false,
+        settings: { pixKey: '', pixOwner: '', clientTerm: 'Paciente', baseCity: '', fuelConsumption: 10, fuelPrice: 6.19 }
+      };
+      showAuthScreen();
+    }
+
+    function showAuthScreen() {
+      document.getElementById('loading-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('flex');
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('auth-screen').classList.add('flex');
+      setAuthMode(authMode);
+      lucide.createIcons();
+    }
+
+    function showAppShell() {
+      document.getElementById('loading-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('flex');
+      document.getElementById('app-shell').classList.remove('hidden');
+      document.getElementById('app-shell').classList.add('flex');
+    }
+
+    async function onUserAuthenticated(user) {
+      currentUser = user;
+      showAppShell();
+      await loadAllDataFromSupabase(true);
+      subscribeRealtime();
+    }
+
+    async function loadAllDataFromSupabase(allowSeed = false) {
+      if (!currentUser) return;
+
+      try {
+        const [
+          { data: pacRows, error: errPac },
+          { data: histRows, error: errHist },
+          { data: expRows, error: errExp },
+          { data: pixRow, error: errPix },
+          { data: cycleRows, error: errCyc }
+        ] = await Promise.all([
+          supabaseClient.from('pacientes').select('*').order('created_at', { ascending: false }),
+          supabaseClient.from('sessoes_historico').select('*').order('session_date', { ascending: false }),
+          supabaseClient.from('despesas').select('*').order('expense_date', { ascending: false }).order('created_at', { ascending: false }),
+          supabaseClient.from('configuracoes_pix').select('*').eq('user_id', currentUser.id).maybeSingle(),
+          supabaseClient.from('ciclos_renovados').select('*').order('created_at', { ascending: false })
+        ]);
+
+        if (errPac) throw errPac;
+        if (errHist) throw errHist;
+        if (errExp) throw errExp;
+        if (errPix) throw errPix;
+        if (errCyc) throw errCyc;
+
+        const demoDismissedKey = `fisiorota_demo_dismissed_${currentUser.id}`;
+        if (
+          allowSeed &&
+          (pacRows || []).length === 0 &&
+          (expRows || []).length === 0 &&
+          (cycleRows || []).length === 0 &&
+          !localStorage.getItem(demoDismissedKey)
+        ) {
+          await seedInitialDemoData();
+          return loadAllDataFromSupabase(false);
+        }
+
+        const historyMap = {};
+        (histRows || []).forEach(h => {
+          if (!historyMap[h.paciente_id]) historyMap[h.paciente_id] = [];
+          historyMap[h.paciente_id].push({
+            id: h.id,
+            date: h.session_date,
+            note: h.note || ''
+          });
+        });
+
+        state.patients = (pacRows || []).map(r => ({
+          id: r.id,
+          isDemo: Boolean(r.is_demo),
+          name: r.name,
+          phone: r.phone,
+          address: r.address,
+          distanceKm: Number(r.distance_km) || 0,
+          days: Array.isArray(r.days) ? r.days : [],
+          time: r.time || '09:00',
+          packageTotal: Number(r.package_total) || 1,
+          completedSessions: Number(r.completed_sessions) || 0,
+          packageValue: Number(r.package_value) || 0,
+          paymentStatus: r.payment_status === 'paid' ? 'paid' : 'pending',
+          paymentMethod: r.payment_method || '',
+          paidDate: r.paid_date || '',
+          clinicalNote: r.clinical_note || '',
+          history: historyMap[r.id] || []
+        }));
+
+        state.expenses = (expRows || []).map(r => ({
+          id: r.id,
+          isDemo: Boolean(r.is_demo),
+          description: r.description,
+          category: r.category,
+          amount: Number(r.amount) || 0,
+          distanceKm: Number(r.distance_km) || 0,
+          date: r.expense_date
+        }));
+
+        state.renewedCycles = (cycleRows || []).map(r => ({
+          id: r.id,
+          isDemo: Boolean(r.is_demo),
+          patientId: r.paciente_id,
+          patientName: r.patient_name,
+          packageTotal: Number(r.package_total) || 1,
+          amount: Number(r.amount) || 0,
+          paymentStatus: r.payment_status === 'paid' ? 'paid' : 'pending',
+          paymentMethod: r.payment_method || '',
+          paidDate: r.paid_date || '',
+          date: r.cycle_date
+        }));
+
+        state.settings = {
+          pixKey: pixRow?.pix_key || '',
+          pixOwner: pixRow?.pix_owner || '',
+          clientTerm: CLIENT_TERMS.includes(pixRow?.client_term) ? pixRow.client_term : 'Paciente',
+          baseCity: pixRow?.base_city || '',
+          fuelConsumption: Number(pixRow?.fuel_consumption) > 0 ? Number(pixRow.fuel_consumption) : 10,
+          fuelPrice: Number(pixRow?.fuel_price) > 0 ? Number(pixRow.fuel_price) : 6.19
+        };
+
+        state.hasDemoData =
+          state.patients.some(p => p.isDemo) ||
+          state.expenses.some(e => e.isDemo) ||
+          state.renewedCycles.some(c => c.isDemo);
+
+        render();
+      } catch (err) {
+        console.error('Erro ao carregar dados do Supabase:', err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao sincronizar com a nuvem.'), true);
+      }
+    }
+
+    async function seedInitialDemoData() {
+      const todayCode = getTodayWeekdayCode();
+      const secondDay1 = todayCode === 'Qua' ? 'Sex' : 'Qua';
+      const secondDay2 = todayCode === 'Qui' ? 'Sáb' : 'Qui';
+      const sortDays = (arr) => Array.from(new Set(arr)).sort((a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b));
+
+      const { data: insertedPatients, error: pacErr } = await supabaseClient
+        .from('pacientes')
+        .insert([
+          {
+            user_id: currentUser.id,
+            is_demo: true,
+            name: 'Maria Helena Souza',
+            phone: '18998765432',
+            address: 'Rua Melvin Jones, 450, Jardim Bongiovani, Presidente Prudente - SP',
+            distance_km: 4.5,
+            days: sortDays([todayCode, secondDay1]),
+            time: '09:00',
+            package_total: 8,
+            completed_sessions: 7,
+            package_value: 1200,
+            payment_status: 'paid',
+            payment_method: 'Pix',
+            paid_date: getLocalDateDaysAgoInMonth(7),
+            clinical_note: 'Artroplastia de joelho direito (6 semanas). Foco em ganho de flexão e fortalecimento.'
+          },
+          {
+            user_id: currentUser.id,
+            is_demo: true,
+            name: 'Sr. Antônio Carlos Mendes',
+            phone: '18987651234',
+            address: 'Rua Marechal Floriano Peixoto, 680, Vila Marcondes, Presidente Prudente - SP',
+            distance_km: 6.2,
+            days: sortDays([todayCode, secondDay2]),
+            time: '14:30',
+            package_total: 4,
+            completed_sessions: 2,
+            package_value: 640,
+            payment_status: 'pending',
+            payment_method: '',
+            paid_date: null,
+            clinical_note: 'Lombalgia crônica com irradiação leve à esquerda. Evitar flexão excessiva.'
+          }
+        ])
+        .select();
+
+      if (pacErr) return;
+
+      const maria = (insertedPatients || []).find(p => p.name.includes('Maria'));
+      const antonio = (insertedPatients || []).find(p => p.name.includes('Antônio'));
+
+      const sessionsToInsert = [];
+      if (maria) {
+        [
+          { daysAgo: 10, note: 'Avaliação inicial e analgesia.' },
+          { daysAgo: 6, note: 'Mobilização e flexão ativa até 100°.' },
+          { daysAgo: 2, note: 'Ótima evolução na marcha sem apoio.' }
+        ].forEach(s => {
+          sessionsToInsert.push({
+            user_id: currentUser.id,
+            paciente_id: maria.id,
+            session_date: getIsoDateDaysAgo(s.daysAgo),
+            note: s.note
+          });
+        });
+      }
+      if (antonio) {
+        [
+          { daysAgo: 5, note: 'Liberação miofascial e alongamento.' },
+          { daysAgo: 2, note: 'Melhora na dor lombar. Ativação de core.' }
+        ].forEach(s => {
+          sessionsToInsert.push({
+            user_id: currentUser.id,
+            paciente_id: antonio.id,
+            session_date: getIsoDateDaysAgo(s.daysAgo),
+            note: s.note
+          });
+        });
+      }
+
+      if (sessionsToInsert.length > 0) {
+        await supabaseClient.from('sessoes_historico').insert(sessionsToInsert);
+      }
+
+      await supabaseClient.from('despesas').insert([
+        {
+          user_id: currentUser.id,
+          is_demo: true,
+          description: 'Deslocamento - Maria Helena (9,0 km ida e volta)',
+          category: 'Combustível/Deslocamento',
+          amount: 5.57,
+          distance_km: 9.0,
+          expense_date: getLocalDateDaysAgoInMonth(2)
+        },
+        {
+          user_id: currentUser.id,
+          is_demo: true,
+          description: 'Materiais e insumos de atendimento',
+          category: 'Materiais/Produtos',
+          amount: 85,
+          distance_km: 0,
+          expense_date: getTodayDateInput()
+        }
+      ]);
+    }
+
+    function subscribeRealtime() {
+      unsubscribeRealtime();
+      if (!currentUser) return;
+
+      const scheduleRefresh = () => {
+        clearTimeout(window.__realtimeTimer);
+        window.__realtimeTimer = setTimeout(() => {
+          const activeId = document.activeElement?.id || '';
+          if (activeId.startsWith('setting-')) return;
+          loadAllDataFromSupabase(false);
+        }, 350);
+      };
+
+      const filter = `user_id=eq.${currentUser.id}`;
+      realtimeChannel = supabaseClient
+        .channel(`fisiorota-${currentUser.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'pacientes', filter }, scheduleRefresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'sessoes_historico', filter }, scheduleRefresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'despesas', filter }, scheduleRefresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'configuracoes_pix', filter }, scheduleRefresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ciclos_renovados', filter }, scheduleRefresh)
+        .subscribe();
+    }
+
+    function unsubscribeRealtime() {
+      if (realtimeChannel) {
+        supabaseClient.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+    }
+
+    async function clearDemoData() {
+      if (!confirm('Deseja remover os cadastros e despesas de exemplo da nuvem? Seus dados reais serão mantidos.')) return;
+
+      try {
+        localStorage.setItem(`fisiorota_demo_dismissed_${currentUser.id}`, '1');
+        await Promise.all([
+          supabaseClient.from('pacientes').delete().eq('user_id', currentUser.id).eq('is_demo', true),
+          supabaseClient.from('despesas').delete().eq('user_id', currentUser.id).eq('is_demo', true),
+          supabaseClient.from('ciclos_renovados').delete().eq('user_id', currentUser.id).eq('is_demo', true)
+        ]);
+        await loadAllDataFromSupabase(false);
+        showToast('Dados de exemplo removidos!');
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao remover exemplos.'), true);
+      }
+    }
+
+    function getTodayWeekdayCode() { return WEEKDAYS[new Date().getDay()]; }
+
+    function getTodayDateInput() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function getLocalDateDaysAgoInMonth(daysAgo) {
+      const now = new Date();
+      const d = new Date();
+      d.setDate(now.getDate() - daysAgo);
+      if (d.getMonth() !== now.getMonth()) { d.setMonth(now.getMonth()); d.setDate(1); }
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function getIsoDateDaysAgo(daysAgo) {
+      const d = new Date();
+      d.setDate(d.getDate() - daysAgo);
+      const now = new Date();
+      if (d.getMonth() !== now.getMonth()) { d.setMonth(now.getMonth()); d.setDate(1); }
+      return d.toISOString();
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function formatCurrency(val) {
+      return Number(val || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function formatKm(val) {
+      return Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    }
+
+    function formatDateBR(dateStr) {
+      if (!dateStr) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const [y, m, d] = dateStr.split('-');
+        return `${d}/${m}/${y}`;
+      }
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return '';
+      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    function isDateInCurrentMonth(dateStr) {
+      if (!dateStr) return false;
+      const now = new Date();
+      const currentMonth = now.getMonth() + 1;
+      const currentYear = now.getFullYear();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        const [y, m] = dateStr.split('-').map(Number);
+        return y === currentYear && m === currentMonth;
+      }
+      const d = new Date(dateStr);
+      return !isNaN(d.getTime()) && d.getFullYear() === currentYear && (d.getMonth() + 1) === currentMonth;
+    }
+
+    function calculateFuelCost(km) {
+      const consumption = Number(state.settings?.fuelConsumption) || 10;
+      const price = Number(state.settings?.fuelPrice) || 6.19;
+      if (km <= 0 || consumption <= 0) return 0;
+      return (km / consumption) * price;
+    }
+
+    function getPaymentBadgeHtml(paymentStatus, paymentMethod) {
+      if (paymentStatus !== 'paid') {
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+          <i data-lucide="clock" class="w-3 h-3 shrink-0"></i>
+          Pagamento Pendente
+        </span>`;
+      }
+      let label = 'Pago via Pix';
+      let classes = 'bg-brand-50 text-brand-800 border-brand-200';
+      let icon = 'qr-code';
+      if (paymentMethod === 'Dinheiro') {
+        label = 'Pago em Dinheiro';
+        classes = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        icon = 'banknote';
+      } else if (paymentMethod === 'Cartão') {
+        label = 'Pago no Cartão';
+        classes = 'bg-sky-50 text-sky-800 border-sky-200';
+        icon = 'credit-card';
+      }
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${classes}">
+        <i data-lucide="${icon}" class="w-3 h-3 shrink-0"></i>
+        ${label}
+      </span>`;
+    }
+
+    function cleanPhoneForWhatsApp(phone) {
+      let digits = String(phone || '').replace(/\D/g, '');
+      if (!digits) return '';
+      if (!digits.startsWith('55') && digits.length <= 11) digits = '55' + digits;
+      return digits;
+    }
+
+    function getFullAddress(patient) {
+      return (patient.address || '').trim();
+    }
+
+    function getGoogleMapsUrl(enderecoCompleto) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(enderecoCompleto || '')}`;
+    }
+
+    function getWazeUrl(enderecoCompleto) {
+      return `https://waze.com/ul?q=${encodeURIComponent(enderecoCompleto || '')}&navigate=yes`;
+    }
+
+    function openNavModal(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p) return;
+      const fullAddress = getFullAddress(p);
+      document.getElementById('nav-modal-name').textContent = p.name;
+      document.getElementById('nav-modal-address').textContent = fullAddress;
+      document.getElementById('nav-modal-maps').href = getGoogleMapsUrl(fullAddress);
+      document.getElementById('nav-modal-waze').href = getWazeUrl(fullAddress);
+      const modal = document.getElementById('modal-nav');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeNavModal() {
+      const modal = document.getElementById('modal-nav');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function getBrowserPosition() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error('Seu navegador não suporta GPS.'));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+          err => {
+            if (err.code === 1) reject(new Error('Permissão de localização negada no celular/navegador.'));
+            else reject(new Error('Não foi possível obter sua localização GPS agora.'));
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+      });
+    }
+
+    async function geocodeAddress(address) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`;
+      const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
+      if (!res.ok) throw new Error('Falha ao localizar endereço no mapa.');
+      const data = await res.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error('Endereço não encontrado no mapa. Inclua rua, número e cidade.');
+      }
+      return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+    }
+
+    async function getDrivingDistanceKm(origin, dest) {
+      const url = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${dest.lon},${dest.lat}?overview=false`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Falha ao calcular rota pelas ruas.');
+      const data = await res.json();
+      if (data.code !== 'Ok' || !data.routes || !data.routes[0]) {
+        throw new Error('Rota indisponível entre os dois pontos.');
+      }
+      return Number((data.routes[0].distance / 1000).toFixed(1));
+    }
+
+    async function estimateFormDistanceFromGPS() {
+      const addr = document.getElementById('field-address').value.trim();
+      if (!addr || addr.startsWith(',')) {
+        alert('Preencha o endereço completo (rua, número e cidade) antes de medir pelo GPS.');
+        return;
+      }
+      const btn = document.getElementById('btn-form-gps');
+      const origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<span>Calculando...</span>`;
+
+      try {
+        const [origin, dest] = await Promise.all([getBrowserPosition(), geocodeAddress(addr)]);
+        const km = await getDrivingDistanceKm(origin, dest);
+        document.getElementById('field-distance').value = km;
+        showToast(`Distância calculada: ${formatKm(km)} km (somente ida)!`);
+      } catch (err) {
+        alert(err.message || 'Erro ao calcular distância.');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+        lucide.createIcons();
+      }
+    }
+
+    function openFuelModal(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p) return;
+
+      fuelModalPatientId = patientId;
+      fuelTripMode = 'roundtrip';
+
+      document.getElementById('fuel-modal-name').textContent = p.name;
+      document.getElementById('fuel-modal-address').textContent = getFullAddress(p);
+      document.getElementById('fuel-status-box').classList.add('hidden');
+
+      const savedKm = Number(p.distanceKm) || 0;
+      const savedBtn = document.getElementById('fuel-saved-btn');
+      const savedLabel = document.getElementById('fuel-saved-btn-label');
+
+      if (savedKm > 0) {
+        savedBtn.classList.remove('opacity-50');
+        savedLabel.textContent = `Distância Salva (${formatKm(savedKm)} km)`;
+      } else {
+        savedBtn.classList.add('opacity-60');
+        savedLabel.textContent = 'Sem distância salva';
+      }
+
+      document.getElementById('fuel-calc-km').value = savedKm > 0 ? savedKm : '';
+      document.getElementById('fuel-calc-kml').value = state.settings.fuelConsumption || 10;
+      document.getElementById('fuel-calc-price').value = state.settings.fuelPrice || 6.19;
+
+      updateFuelTripButtons();
+      recalculateFuelTotals();
+
+      const modal = document.getElementById('modal-fuel');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+
+      if (savedKm <= 0) {
+        calculateFuelWithGPS();
+      }
+    }
+
+    function closeFuelModal() {
+      fuelModalPatientId = null;
+      const modal = document.getElementById('modal-fuel');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function setFuelTripMode(mode) {
+      fuelTripMode = mode;
+      updateFuelTripButtons();
+      recalculateFuelTotals();
+    }
+
+    function updateFuelTripButtons() {
+      const oneBtn = document.getElementById('fuel-trip-oneway');
+      const roundBtn = document.getElementById('fuel-trip-roundtrip');
+      if (fuelTripMode === 'oneway') {
+        oneBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-white text-slate-900 shadow-xs transition';
+        roundBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 transition';
+      } else {
+        roundBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-white text-slate-900 shadow-xs transition';
+        oneBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 transition';
+      }
+    }
+
+    function useSavedPatientDistance() {
+      const p = state.patients.find(item => item.id === fuelModalPatientId);
+      if (!p) return;
+      const savedKm = Number(p.distanceKm) || 0;
+      if (savedKm <= 0) {
+        showToast('Este cadastro ainda não tem distância salva. Calculando pelo GPS...');
+        calculateFuelWithGPS();
+        return;
+      }
+      document.getElementById('fuel-calc-km').value = savedKm;
+      recalculateFuelTotals();
+    }
+
+    async function calculateFuelWithGPS() {
+      const p = state.patients.find(item => item.id === fuelModalPatientId);
+      if (!p) return;
+
+      const statusBox = document.getElementById('fuel-status-box');
+      const statusText = document.getElementById('fuel-status-text');
+      const gpsBtn = document.getElementById('fuel-gps-btn');
+
+      statusBox.classList.remove('hidden');
+      statusText.textContent = 'Obtendo GPS e traçando rota pelas ruas...';
+      gpsBtn.disabled = true;
+
+      try {
+        const [origin, dest] = await Promise.all([getBrowserPosition(), geocodeAddress(getFullAddress(p))]);
+        const oneWayKm = await getDrivingDistanceKm(origin, dest);
+        document.getElementById('fuel-calc-km').value = oneWayKm;
+        recalculateFuelTotals();
+        statusText.textContent = `Rota calculada: ${formatKm(oneWayKm)} km (somente ida) a partir do seu local atual.`;
+
+        if (!p.distanceKm || Number(p.distanceKm) <= 0) {
+          await supabaseClient
+            .from('pacientes')
+            .update({ distance_km: oneWayKm })
+            .eq('id', p.id)
+            .eq('user_id', currentUser.id);
+          p.distanceKm = oneWayKm;
+        }
+      } catch (err) {
+        statusText.textContent = err.message || 'Não foi possível calcular via GPS. Digite os km manualmente acima.';
+      } finally {
+        gpsBtn.disabled = false;
+      }
+    }
+
+    function recalculateFuelTotals() {
+      const baseKm = Number(document.getElementById('fuel-calc-km').value) || 0;
+      const kml = Number(document.getElementById('fuel-calc-kml').value) || 10;
+      const price = Number(document.getElementById('fuel-calc-price').value) || 0;
+
+      const totalKm = fuelTripMode === 'roundtrip' ? baseKm * 2 : baseKm;
+      const liters = kml > 0 ? totalKm / kml : 0;
+      const cost = liters * price;
+
+      document.getElementById('fuel-total-cost').textContent = formatCurrency(cost);
+      document.getElementById('fuel-total-summary').textContent =
+        `${formatKm(totalKm)} km (${fuelTripMode === 'roundtrip' ? 'ida e volta' : 'ida'}) • ${liters.toFixed(2).replace('.', ',')} L`;
+
+      return { totalKm, cost };
+    }
+
+    async function addCalculatedFuelExpense() {
+      const p = state.patients.find(item => item.id === fuelModalPatientId);
+      if (!p || !currentUser) return;
+
+      const { totalKm, cost } = recalculateFuelTotals();
+      if (totalKm <= 0 || cost <= 0) {
+        alert('Informe ou calcule uma distância maior que zero.');
+        return;
+      }
+
+      const btn = document.getElementById('fuel-save-expense-btn');
+      btn.disabled = true;
+      btn.textContent = 'Salvando no Financeiro...';
+
+      try {
+        const tripLabel = fuelTripMode === 'roundtrip' ? 'ida e volta' : 'ida';
+        const { error } = await supabaseClient.from('despesas').insert({
+          user_id: currentUser.id,
+          is_demo: false,
+          description: `Deslocamento - ${p.name} (${formatKm(totalKm)} km ${tripLabel})`,
+          category: 'Combustível/Deslocamento',
+          amount: Number(cost.toFixed(2)),
+          distance_km: Number(totalKm.toFixed(1)),
+          expense_date: getTodayDateInput()
+        });
+        if (error) throw error;
+
+        closeFuelModal();
+        await loadAllDataFromSupabase(false);
+        showToast(`${formatKm(totalKm)} km (${formatCurrency(cost)}) lançados no Financeiro!`);
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao lançar deslocamento.'), true);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="plus-circle" class="w-5 h-5"></i><span>Lançar KM e Combustível nas Despesas do Mês</span>`;
+        lucide.createIcons();
+      }
+    }
+
+    function isPatientPendingRenewal(patient) {
+      const total = Number(patient.packageTotal);
+      const done = Number(patient.completedSessions);
+      return (done >= total) || (total > 1 && done === total - 1);
+    }
+
+    function buildPixRenewalMessage(patient) {
+      const firstName = (patient.name || '').trim().split(' ')[0] || patient.name;
+      const total = Number(patient.packageTotal);
+      const done = Number(patient.completedSessions);
+      const cycleLabel = `${total} ${total === 1 ? 'sessão' : 'sessões'}`;
+      const formattedPrice = formatCurrency(patient.packageValue);
+
+      const pixKey = (state.settings?.pixKey || '').trim();
+      const pixOwner = (state.settings?.pixOwner || '').trim();
+
+      let pixText = '';
+      if (pixKey && pixOwner) pixText = `segue minha chave Pix: ${pixKey} (${pixOwner}).`;
+      else if (pixKey) pixText = `segue minha chave Pix: ${pixKey}.`;
+      else pixText = `me avise por aqui para combinarmos o pagamento via Pix.`;
+
+      return `Oi ${firstName}, concluímos a sessão ${done}/${total} do seu pacote! Para renovarmos o próximo ciclo de ${cycleLabel} (${formattedPrice}), ${pixText} Qualquer dúvida estou à disposição!`;
+    }
+
+    function getWhatsAppUrl(patient, forcePixRenewal = false) {
+      const phone = cleanPhoneForWhatsApp(patient.phone);
+      const firstName = (patient.name || '').trim().split(' ')[0] || patient.name;
+      let message = '';
+      if (forcePixRenewal || isPatientPendingRenewal(patient)) {
+        message = buildPixRenewalMessage(patient);
+      } else {
+        message = `Oi ${firstName}, tudo bem? Passando para confirmar nosso atendimento hoje às ${patient.time}. Até já!`;
+      }
+      return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+    }
+
+    function sendPixWhatsApp(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p) return;
+      if (!(state.settings?.pixKey || '').trim()) {
+        if (confirm('Você ainda não cadastrou sua Chave Pix. Deseja ir para a aba Financeiro cadastrar agora?')) {
+          switchTab('financeiro');
+          return;
+        }
+      }
+      window.open(getWhatsAppUrl(p, true), '_blank', 'noopener,noreferrer');
+    }
+
+    function updateSettingField(field, value) {
+      state.settings[field] = value;
+      const badge = document.getElementById('settings-saved-badge');
+      if (badge) {
+        badge.textContent = 'Salvando...';
+        badge.classList.remove('opacity-0');
+      }
+      clearTimeout(window.__settingsSaveTimer);
+      window.__settingsSaveTimer = setTimeout(saveSettingsToSupabase, 550);
+    }
+
+    function setClientTerm(term) {
+      state.settings.clientTerm = term;
+      render();
+      saveSettingsToSupabase();
+    }
+
+    async function saveSettingsToSupabase() {
+      if (!currentUser) return;
+      try {
+        const { error } = await supabaseClient
+          .from('configuracoes_pix')
+          .upsert(
+            {
+              user_id: currentUser.id,
+              pix_key: state.settings.pixKey || '',
+              pix_owner: state.settings.pixOwner || '',
+              client_term: state.settings.clientTerm || 'Paciente',
+              base_city: state.settings.baseCity || '',
+              fuel_consumption: Number(state.settings.fuelConsumption) || 10,
+              fuel_price: Number(state.settings.fuelPrice) || 6.19,
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'user_id' }
+          );
+
+        if (error) throw error;
+
+        const badge = document.getElementById('settings-saved-badge');
+        if (badge) {
+          badge.textContent = 'Salvo na nuvem';
+          badge.classList.remove('opacity-0');
+          clearTimeout(window.__settingsBadgeTimer);
+          window.__settingsBadgeTimer = setTimeout(() => badge.classList.add('opacity-0'), 1600);
+        }
+      } catch (err) {
+        console.error('Erro ao salvar configurações:', err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar configurações.'), true);
+      }
+    }
+
+    function copyPixKey() {
+      const key = (state.settings?.pixKey || '').trim();
+      if (!key) {
+        showToast('Digite sua Chave Pix primeiro!');
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(key).then(() => showToast('Chave Pix copiada!')).catch(() => fallbackCopyText(key));
+      } else {
+        fallbackCopyText(key);
+      }
+    }
+
+    function fallbackCopyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); showToast('Chave Pix copiada!'); } catch (e) { alert('Chave Pix: ' + text); }
+      document.body.removeChild(ta);
+    }
+
+    function getPackageLabel(total) {
+      return Number(total) === 1 ? 'Avulso (1 sessão)' : `${total} sessões`;
+    }
+
+    function getStatusBadge(patient) {
+      const total = Number(patient.packageTotal);
+      const done = Number(patient.completedSessions);
+      if (done >= total) {
+        return {
+          type: 'completed',
+          html: `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-700 border border-rose-200">Pacote Concluído</span>`
+        };
+      }
+      if (total > 1 && done === total - 1) {
+        return {
+          type: 'last',
+          html: `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">Última sessão - Renovar</span>`
+        };
+      }
+      return { type: 'active', html: '' };
+    }
+
+    function getCategoryStyle(category) {
+      switch (category) {
+        case 'Combustível/Deslocamento':
+          return { badge: 'bg-amber-50 text-amber-800 border-amber-200', icon: 'fuel' };
+        case 'Materiais/Produtos':
+          return { badge: 'bg-sky-50 text-sky-800 border-sky-200', icon: 'package' };
+        case 'Manutenção/Carro':
+          return { badge: 'bg-purple-50 text-purple-800 border-purple-200', icon: 'wrench' };
+        default:
+          return { badge: 'bg-slate-100 text-slate-700 border-slate-200', icon: 'receipt' };
+      }
+    }
+
+    function didCompleteToday(patient) {
+      if (!Array.isArray(patient.history) || patient.history.length === 0) return false;
+      const todayStr = getTodayDateInput();
+      return patient.history.some(h => {
+        if (!h.date) return false;
+        const d = new Date(h.date);
+        if (isNaN(d.getTime())) return false;
+        const localStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return localStr === todayStr;
+      });
+    }
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toast-text').textContent = msg;
+      toast.classList.toggle('bg-rose-700', isError);
+      toast.classList.toggle('bg-slate-900', !isError);
+      toast.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => toast.classList.add('hidden'), isError ? 5000 : 2800);
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function updateDemoButtonVisibility() {
+      const btn = document.getElementById('btn-clear-demo');
+      if (state.hasDemoData) {
+        btn.classList.remove('hidden');
+        btn.classList.add('inline-flex');
+      } else {
+        btn.classList.add('hidden');
+        btn.classList.remove('inline-flex');
+      }
+    }
+
+    function updateHeaderAndNav() {
+      const now = new Date();
+      const dayFull = WEEKDAYS_FULL[now.getDay()];
+      const dateStr = now.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
+      document.getElementById('header-subtitle').textContent = `${dayFull}, ${dateStr}`;
+      document.getElementById('nav-pacientes-label').textContent = getTermPlural();
+
+      ['hoje', 'pacientes', 'financeiro'].forEach(t => {
+        const btn = document.getElementById(`nav-${t}`);
+        if (t === currentTab) {
+          btn.classList.add('text-brand-600');
+          btn.classList.remove('text-slate-400');
+        } else {
+          btn.classList.remove('text-brand-600');
+          btn.classList.add('text-slate-400');
+        }
+      });
+    }
+
+    function render() {
+      updateHeaderAndNav();
+      updateDemoButtonVisibility();
+      const container = document.getElementById('app-content');
+      if (currentTab === 'hoje') container.innerHTML = renderHojeTab();
+      else if (currentTab === 'pacientes') container.innerHTML = renderPacientesTab();
+      else if (currentTab === 'financeiro') container.innerHTML = renderFinanceiroTab();
+      lucide.createIcons();
+    }
+
+    function renderHojeTab() {
+      const todayCode = getTodayWeekdayCode();
+      const termSingular = getTermSingular();
+      const termPlural = getTermPlural().toLowerCase();
+
+      const todayPatients = state.patients
+        .filter(p => Array.isArray(p.days) && p.days.includes(todayCode))
+        .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+
+      const pendingCount = todayPatients.filter(p => !didCompleteToday(p)).length;
+      const estimatedDayKm = todayPatients.reduce((sum, p) => sum + ((Number(p.distanceKm) || 0) * 2), 0);
+      const estimatedDayFuel = calculateFuelCost(estimatedDayKm);
+
+      let html = `
+        <div class="space-y-4">
+          <div class="bg-gradient-to-br from-brand-600 to-brand-800 rounded-3xl p-5 text-white shadow-md">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-brand-100 text-xs font-semibold uppercase tracking-wider">Agenda de Hoje (${todayCode})</p>
+                <h2 class="text-2xl font-bold mt-0.5">${todayPatients.length} ${todayPatients.length === 1 ? 'atendimento' : 'atendimentos'}</h2>
+              </div>
+              <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center">
+                <i data-lucide="map-pin" class="w-6 h-6 text-white"></i>
+              </div>
+            </div>
+            <p class="text-sm text-brand-50 mt-2">
+              ${todayPatients.length === 0
+                ? `Nenhum atendimento agendado para hoje.`
+                : pendingCount === 0
+                  ? 'Todos os atendimentos de hoje foram concluídos!'
+                  : `Falta${pendingCount > 1 ? 'm' : ''} ${pendingCount} atendimento${pendingCount > 1 ? 's' : ''} para finalizar o dia.`}
+            </p>
+            ${estimatedDayKm > 0 ? `
+              <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between text-xs text-brand-100">
+                <span class="flex items-center gap-1.5">
+                  <i data-lucide="fuel" class="w-3.5 h-3.5"></i>
+                  <span>Rota estimada (ida/volta): <strong>${formatKm(estimatedDayKm)} km</strong></span>
+                </span>
+                <span>~<strong>${formatCurrency(estimatedDayFuel)}</strong></span>
+              </div>
+            ` : ''}
+          </div>
+      `;
+
+      if (todayPatients.length === 0) {
+        html += `
+          <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3">
+            <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
+              <i data-lucide="calendar-off" class="w-7 h-7"></i>
+            </div>
+            <h3 class="font-bold text-slate-800 text-base">Agenda livre hoje</h3>
+            <p class="text-sm text-slate-500">Você não tem ${termPlural} agendados para ${WEEKDAYS_FULL[new Date().getDay()].toLowerCase()}.</p>
+            <button onclick="openPatientModal()"
+              class="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-brand-600 text-white font-semibold text-sm active:scale-95 transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Novo ${termSingular}</span>
+            </button>
+          </div>
+        `;
+      } else {
+        html += `<div class="space-y-3.5">`;
+        todayPatients.forEach(p => {
+          const badge = getStatusBadge(p);
+          const payBadge = getPaymentBadgeHtml(p.paymentStatus, p.paymentMethod);
+          const doneToday = didCompleteToday(p);
+          const isCompletedPkg = p.completedSessions >= p.packageTotal;
+          const showRenewalActions = isPatientPendingRenewal(p);
+          const fullAddress = getFullAddress(p);
+          const roundTripKm = (Number(p.distanceKm) || 0) * 2;
+          const roundTripCost = calculateFuelCost(roundTripKm);
+
+          html += `
+            <div class="bg-white rounded-3xl border ${doneToday ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-200'} p-4 shadow-xs space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 text-white text-sm font-bold">
+                    <i data-lucide="clock" class="w-3.5 h-3.5"></i>
+                    ${escapeHtml(p.time)}
+                  </span>
+                  ${badge.html}
+                </div>
+                ${doneToday ? `
+                  <span class="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full shrink-0">
+                    <i data-lucide="check" class="w-3.5 h-3.5"></i> Feito
+                  </span>
+                ` : ''}
+              </div>
+
+              <div>
+                <div onclick="openDetailsModal('${p.id}')" class="cursor-pointer">
+                  <h3 class="text-lg font-bold text-slate-900">${escapeHtml(p.name)}</h3>
+                </div>
+
+                <button type="button" onclick="openNavModal('${p.id}')"
+                  class="mt-1.5 text-left inline-flex items-start gap-1.5 text-sm font-medium text-slate-700 hover:text-brand-700 active:opacity-70">
+                  <i data-lucide="map-pin" class="w-4 h-4 mt-0.5 text-brand-600 shrink-0"></i>
+                  <span>${escapeHtml(fullAddress)}</span>
+                </button>
+
+                <div class="flex items-center gap-2 flex-wrap mt-2">
+                  <span class="text-xs font-medium text-slate-500">
+                    Pacote: ${p.completedSessions} de ${p.packageTotal} • ${formatCurrency(p.packageValue)}
+                  </span>
+                  ${payBadge}
+                  ${roundTripKm > 0 ? `
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <i data-lucide="fuel" class="w-3 h-3"></i>
+                      ${formatKm(roundTripKm)} km (~${formatCurrency(roundTripCost)})
+                    </span>
+                  ` : ''}
+                </div>
+
+                ${p.clinicalNote ? `
+                  <p class="text-xs text-slate-600 bg-slate-50 rounded-xl px-3 py-2 mt-2 border border-slate-100 line-clamp-2">
+                    <span class="font-semibold text-slate-700">Obs:</span> ${escapeHtml(p.clinicalNote)}
+                  </p>
+                ` : ''}
+              </div>
+
+              <div class="grid grid-cols-1 gap-2 pt-1">
+                ${!isCompletedPkg ? `
+                  <button onclick="openCompleteModal('${p.id}')"
+                    class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                    <span>Concluir Sessão (${p.completedSessions + 1}/${p.packageTotal})</span>
+                  </button>
+                ` : ''}
+
+                <div class="grid grid-cols-4 gap-1.5">
+                  <a href="${getGoogleMapsUrl(fullAddress)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-sky-50 text-sky-700 border border-sky-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="navigation" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Maps</span>
+                  </a>
+
+                  <a href="${getWazeUrl(fullAddress)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="compass" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Waze</span>
+                  </a>
+
+                  <button type="button" onclick="openFuelModal('${p.id}')"
+                    class="py-3 px-1.5 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="fuel" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Gasolina</span>
+                  </button>
+
+                  <a href="${getWhatsAppUrl(p)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-green-50 text-green-700 border border-green-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="message-circle" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Whats</span>
+                  </a>
+                </div>
+
+                ${p.paymentStatus !== 'paid' ? `
+                  <button onclick="openConfirmPaymentModal('patient', '${p.id}')"
+                    class="w-full py-3 px-4 rounded-2xl bg-amber-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+                    <i data-lucide="check-square" class="w-4 h-4"></i>
+                    <span>Confirmar Pagamento (${formatCurrency(p.packageValue)})</span>
+                  </button>
+                ` : ''}
+
+                ${showRenewalActions ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openPatientModal('${p.id}', 'renew')"
+                      class="py-3 px-3 rounded-2xl ${isCompletedPkg ? 'bg-rose-600 text-white' : 'bg-amber-50 text-amber-900 border border-amber-300'} font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition">
+                      <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+                      <span>Renovar Pacote</span>
+                    </button>
+
+                    <button onclick="sendPixWhatsApp('${p.id}')"
+                      class="py-3 px-3 rounded-2xl bg-brand-50 text-brand-800 border border-brand-300 font-bold text-sm flex items-center justify-center gap-1.5 active:scale-95 transition">
+                      <i data-lucide="qr-code" class="w-4 h-4 text-brand-600 shrink-0"></i>
+                      <span>Cobrar / Pix</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        });
+        html += `</div>`;
+      }
+
+      html += `</div>`;
+      return html;
+    }
+
+    function renderPacientesTab() {
+      const termSingular = getTermSingular();
+      const termPlural = getTermPlural();
+
+      const filtered = state.patients.filter(p => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (p.name || '').toLowerCase().includes(q) || (p.address || '').toLowerCase().includes(q);
+      });
+
+      let html = `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">${termPlural}</h2>
+              <p class="text-xs text-slate-500">${state.patients.length} ${state.patients.length === 1 ? 'cadastrado' : 'cadastrados'}</p>
+            </div>
+            <button onclick="openPatientModal()"
+              class="px-4 py-3 rounded-2xl bg-brand-600 text-white font-bold text-sm flex items-center gap-2 shadow-sm active:scale-95 transition">
+              <i data-lucide="plus" class="w-5 h-5"></i>
+              <span>Novo ${termSingular}</span>
+            </button>
+          </div>
+
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+            <input type="text" value="${escapeHtml(searchQuery)}" oninput="handleSearch(this.value)"
+              placeholder="Buscar por nome ou endereço..."
+              class="w-full pl-11 pr-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+          </div>
+      `;
+
+      if (filtered.length === 0) {
+        html += `
+          <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3">
+            <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
+              <i data-lucide="users" class="w-7 h-7"></i>
+            </div>
+            <h3 class="font-bold text-slate-800">Nenhum ${termSingular.toLowerCase()} encontrado</h3>
+            <p class="text-sm text-slate-500">
+              ${state.patients.length === 0
+                ? `Cadastre seu primeiro ${termSingular.toLowerCase()} para organizar agenda e rotas.`
+                : 'Tente buscar por outro nome, rua ou bairro.'}
+            </p>
+          </div>
+        `;
+      } else {
+        html += `<div class="space-y-3.5">`;
+        filtered.forEach(p => {
+          const total = Number(p.packageTotal);
+          const done = Number(p.completedSessions);
+          const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
+          const badge = getStatusBadge(p);
+          const payBadge = getPaymentBadgeHtml(p.paymentStatus, p.paymentMethod);
+          const showRenewalActions = isPatientPendingRenewal(p);
+          const isCompletedPkg = done >= total;
+          const fullAddress = getFullAddress(p);
+          const roundTripKm = (Number(p.distanceKm) || 0) * 2;
+          const roundTripCost = calculateFuelCost(roundTripKm);
+
+          let barColor = 'bg-brand-600';
+          if (done >= total) barColor = 'bg-rose-500';
+          else if (total > 1 && done === total - 1) barColor = 'bg-amber-500';
+
+          html += `
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex-1 min-w-0">
+                  <div onclick="openDetailsModal('${p.id}')" class="cursor-pointer">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-base font-bold text-slate-900">${escapeHtml(p.name)}</h3>
+                      ${p.isDemo ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-500">Exemplo</span>` : ''}
+                    </div>
+                  </div>
+
+                  <button type="button" onclick="openNavModal('${p.id}')"
+                    class="mt-1.5 text-left inline-flex items-start gap-1.5 text-xs font-medium text-slate-700 hover:text-brand-700 active:opacity-70">
+                    <i data-lucide="map-pin" class="w-3.5 h-3.5 mt-0.5 text-brand-600 shrink-0"></i>
+                    <span>${escapeHtml(fullAddress)}</span>
+                  </button>
+
+                  <div class="flex items-center gap-1.5 text-xs text-slate-500 mt-1.5 flex-wrap">
+                    <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                    <span>${(p.days || []).join('/')} às ${escapeHtml(p.time)} • ${formatCurrency(p.packageValue)}</span>
+                    ${roundTripKm > 0 ? `<span class="text-amber-700 font-semibold">• ${formatKm(roundTripKm)} km ida/volta (~${formatCurrency(roundTripCost)})</span>` : ''}
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1 shrink-0">
+                  <button onclick="openPatientModal('${p.id}', 'edit')"
+                    class="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center active:scale-95"
+                    title="Editar cadastro">
+                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                  </button>
+                  <button onclick="openDetailsModal('${p.id}')"
+                    class="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center active:scale-95"
+                    title="Ver histórico e rentabilidade">
+                    <i data-lucide="chevron-right" class="w-5 h-5"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${badge.html}
+                ${payBadge}
+              </div>
+
+              <div>
+                <div class="flex items-center justify-between text-xs font-semibold mb-1.5">
+                  <span class="text-slate-600">${done} de ${total} ${total === 1 ? 'sessão realizada' : 'sessões realizadas'}</span>
+                  <span class="text-slate-500">${pct}%</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div class="h-full ${barColor} rounded-full transition-all duration-300" style="width: ${pct}%"></div>
+                </div>
+              </div>
+
+              <div class="space-y-2 pt-0.5">
+                <div class="grid grid-cols-4 gap-1.5">
+                  <a href="${getGoogleMapsUrl(fullAddress)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-sky-50 text-sky-700 border border-sky-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="navigation" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Maps</span>
+                  </a>
+
+                  <a href="${getWazeUrl(fullAddress)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-cyan-50 text-cyan-800 border border-cyan-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="compass" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Waze</span>
+                  </a>
+
+                  <button type="button" onclick="openFuelModal('${p.id}')"
+                    class="py-3 px-1.5 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="fuel" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Gasolina</span>
+                  </button>
+
+                  <a href="${getWhatsAppUrl(p)}" target="_blank" rel="noopener noreferrer"
+                    class="py-3 px-1.5 rounded-2xl bg-green-50 text-green-700 border border-green-200 font-bold text-xs flex items-center justify-center gap-1 active:scale-95 transition">
+                    <i data-lucide="message-circle" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span>Whats</span>
+                  </a>
+                </div>
+
+                ${p.paymentStatus !== 'paid' ? `
+                  <button onclick="openConfirmPaymentModal('patient', '${p.id}')"
+                    class="w-full py-3 px-4 rounded-2xl bg-amber-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+                    <i data-lucide="check-square" class="w-4 h-4"></i>
+                    <span>Confirmar Pagamento (${formatCurrency(p.packageValue)})</span>
+                  </button>
+                ` : ''}
+
+                ${showRenewalActions ? `
+                  <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openPatientModal('${p.id}', 'renew')"
+                      class="py-3 px-3 rounded-2xl ${isCompletedPkg ? 'bg-rose-600 text-white' : 'bg-amber-50 text-amber-900 border border-amber-300'} font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition">
+                      <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+                      <span>Renovar Pacote</span>
+                    </button>
+
+                    <button onclick="sendPixWhatsApp('${p.id}')"
+                      class="py-3 px-3 rounded-2xl bg-brand-50 text-brand-800 border border-brand-300 font-bold text-sm flex items-center justify-center gap-1.5 active:scale-95 transition">
+                      <i data-lucide="qr-code" class="w-4 h-4 text-brand-600 shrink-0"></i>
+                      <span>Cobrar / Pix</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        });
+        html += `</div>`;
+      }
+
+      html += `</div>`;
+      return html;
+    }
+
+    function handleSearch(val) {
+      searchQuery = val;
+      const inputWasFocused = document.activeElement?.tagName === 'INPUT';
+      const cursorPos = document.activeElement?.selectionStart || val.length;
+      render();
+      if (inputWasFocused) {
+        const input = document.querySelector('#app-content input[type="text"]');
+        if (input) { input.focus(); input.setSelectionRange(cursorPos, cursorPos); }
+      }
+    }
+
+    function renderFinanceiroTab() {
+      const now = new Date();
+      const currentMonth = now.getMonth();
+      const currentYear = now.getFullYear();
+
+      const paidPackagesThisMonth = [];
+
+      state.patients.forEach(p => {
+        if (p.paymentStatus === 'paid' && isDateInCurrentMonth(p.paidDate)) {
+          paidPackagesThisMonth.push({
+            targetType: 'patient',
+            id: p.id,
+            name: p.name,
+            packageTotal: p.packageTotal,
+            amount: Number(p.packageValue) || 0,
+            paymentMethod: p.paymentMethod || 'Pix',
+            paidDate: p.paidDate,
+            isDemo: Boolean(p.isDemo),
+            isRenewedCycle: false
+          });
+        }
+      });
+
+      (state.renewedCycles || []).forEach(c => {
+        if (c.paymentStatus === 'paid' && isDateInCurrentMonth(c.paidDate)) {
+          paidPackagesThisMonth.push({
+            targetType: 'cycle',
+            id: c.id,
+            name: c.patientName,
+            packageTotal: c.packageTotal || '',
+            amount: Number(c.amount) || 0,
+            paymentMethod: c.paymentMethod || 'Pix',
+            paidDate: c.paidDate,
+            isDemo: Boolean(c.isDemo),
+            isRenewedCycle: true
+          });
+        }
+      });
+
+      paidPackagesThisMonth.sort((a, b) => (b.paidDate || '').localeCompare(a.paidDate || ''));
+
+      const pendingPayments = [];
+      state.patients.forEach(p => {
+        if (p.paymentStatus !== 'paid') {
+          pendingPayments.push({
+            targetType: 'patient',
+            id: p.id,
+            name: p.name,
+            packageTotal: p.packageTotal,
+            amount: Number(p.packageValue) || 0,
+            isDemo: Boolean(p.isDemo),
+            isRenewedCycle: false
+          });
+        }
+      });
+      (state.renewedCycles || []).forEach(c => {
+        if (c.paymentStatus !== 'paid') {
+          pendingPayments.push({
+            targetType: 'cycle',
+            id: c.id,
+            name: c.patientName,
+            packageTotal: c.packageTotal || '',
+            amount: Number(c.amount) || 0,
+            isDemo: Boolean(c.isDemo),
+            isRenewedCycle: true
+          });
+        }
+      });
+
+      const grossRevenue = paidPackagesThisMonth.reduce((sum, item) => sum + item.amount, 0);
+      const totalPix = paidPackagesThisMonth.filter(i => i.paymentMethod === 'Pix').reduce((sum, i) => sum + i.amount, 0);
+      const totalDinheiro = paidPackagesThisMonth.filter(i => i.paymentMethod === 'Dinheiro').reduce((sum, i) => sum + i.amount, 0);
+      const totalCartao = paidPackagesThisMonth.filter(i => i.paymentMethod === 'Cartão').reduce((sum, i) => sum + i.amount, 0);
+
+      const monthExpenses = (state.expenses || [])
+        .filter(e => isDateInCurrentMonth(e.date))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+      const totalExpenses = monthExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const netProfit = grossRevenue - totalExpenses;
+
+      const totalMonthKm = monthExpenses.reduce((sum, e) => sum + (Number(e.distanceKm) || 0), 0);
+      const totalFuelSpent = monthExpenses
+        .filter(e => e.category === 'Combustível/Deslocamento')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+      let sessionsThisMonth = 0;
+      state.patients.forEach(p => {
+        if (Array.isArray(p.history)) {
+          p.history.forEach(entry => {
+            const d = new Date(entry.date);
+            if (!isNaN(d.getTime()) && d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+              sessionsThisMonth++;
+            }
+          });
+        }
+      });
+
+      const pendingRenewals = state.patients.filter(p => isPatientPendingRenewal(p));
+      const monthName = now.toLocaleDateString('pt-BR', { month: 'long' });
+
+      return `
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">Financeiro & Rotas</h2>
+              <p class="text-xs text-slate-500 capitalize">Regime de caixa • ${monthName} de ${currentYear}</p>
+            </div>
+            <button onclick="openExpenseModal()"
+              class="px-4 py-3 rounded-2xl bg-rose-600 text-white font-bold text-sm flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Lançar Despesa</span>
+            </button>
+          </div>
+
+          <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-slate-900 text-white rounded-3xl p-4 shadow-sm">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-300">Faturamento Bruto</span>
+                  <i data-lucide="trending-up" class="w-4 h-4 text-sky-400 shrink-0"></i>
+                </div>
+                <p class="text-xl font-extrabold mt-2 tracking-tight">${formatCurrency(grossRevenue)}</p>
+                <p class="text-[11px] text-slate-400 mt-1">${paidPackagesThisMonth.length} ${paidPackagesThisMonth.length === 1 ? 'recebimento' : 'recebimentos'} no mês</p>
+              </div>
+
+              <div class="bg-white rounded-3xl border border-rose-200 p-4 shadow-xs">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Total de Despesas</span>
+                  <i data-lucide="trending-down" class="w-4 h-4 text-rose-500 shrink-0"></i>
+                </div>
+                <p class="text-xl font-extrabold text-rose-600 mt-2 tracking-tight">${formatCurrency(totalExpenses)}</p>
+                <p class="text-[11px] text-slate-500 mt-1">${monthExpenses.length} ${monthExpenses.length === 1 ? 'lançamento' : 'lançamentos'} no mês</p>
+              </div>
+            </div>
+
+            <div class="bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-3xl p-4 shadow-sm">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-amber-100">Deslocamento Acumulado no Mês</span>
+                  <div class="flex items-baseline gap-3 mt-1">
+                    <p class="text-2xl font-extrabold tracking-tight">${formatKm(totalMonthKm)} km</p>
+                    <span class="text-sm font-bold bg-white/20 px-2.5 py-0.5 rounded-full">
+                      Combustível: ${formatCurrency(totalFuelSpent)}
+                    </span>
+                  </div>
+                </div>
+                <div class="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                  <i data-lucide="car" class="w-6 h-6"></i>
+                </div>
+              </div>
+              <p class="text-[11px] text-amber-100 mt-1.5">
+                Média configurada: ${formatKm(state.settings.fuelConsumption)} km/L • Gasolina: ${formatCurrency(state.settings.fuelPrice)}/L
+              </p>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 p-3.5 shadow-xs">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Total Recebido por Meio (Mês)</p>
+              <div class="grid grid-cols-3 gap-2">
+                <div class="rounded-2xl bg-brand-50 border border-brand-100 p-2.5 text-center">
+                  <div class="flex items-center justify-center gap-1 text-[11px] font-bold text-brand-700">
+                    <i data-lucide="qr-code" class="w-3.5 h-3.5"></i>
+                    <span>Pix</span>
+                  </div>
+                  <p class="text-sm font-extrabold text-brand-900 mt-1">${formatCurrency(totalPix)}</p>
+                </div>
+
+                <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-2.5 text-center">
+                  <div class="flex items-center justify-center gap-1 text-[11px] font-bold text-emerald-700">
+                    <i data-lucide="banknote" class="w-3.5 h-3.5"></i>
+                    <span>Dinheiro</span>
+                  </div>
+                  <p class="text-sm font-extrabold text-emerald-900 mt-1">${formatCurrency(totalDinheiro)}</p>
+                </div>
+
+                <div class="rounded-2xl bg-sky-50 border border-sky-100 p-2.5 text-center">
+                  <div class="flex items-center justify-center gap-1 text-[11px] font-bold text-sky-700">
+                    <i data-lucide="credit-card" class="w-3.5 h-3.5"></i>
+                    <span>Cartão</span>
+                  </div>
+                  <p class="text-sm font-extrabold text-sky-900 mt-1">${formatCurrency(totalCartao)}</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-gradient-to-br from-emerald-600 to-emerald-700 text-white rounded-3xl p-5 shadow-md">
+              <div class="flex items-center justify-between">
+                <div>
+                  <span class="text-xs font-bold uppercase tracking-wider text-emerald-100">Lucro Líquido Real</span>
+                  <p class="text-3xl font-extrabold mt-1 tracking-tight">${formatCurrency(netProfit)}</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                  <i data-lucide="badge-dollar-sign" class="w-6 h-6 text-white"></i>
+                </div>
+              </div>
+              <p class="text-xs text-emerald-100 mt-2">
+                Faturamento Bruto recebido menos Total de Despesas (incluindo combustível) no mês
+              </p>
+            </div>
+          </div>
+
+          ${pendingPayments.length > 0 ? `
+            <div class="bg-white rounded-3xl border border-amber-200 p-4 shadow-xs space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <i data-lucide="clock" class="w-4 h-4 text-amber-500"></i>
+                  <span>Pagamentos Pendentes (${pendingPayments.length})</span>
+                </h3>
+                <span class="text-xs font-bold text-amber-700">
+                  ${formatCurrency(pendingPayments.reduce((s, i) => s + i.amount, 0))} a receber
+                </span>
+              </div>
+
+              <div class="divide-y divide-slate-100">
+                ${pendingPayments.map(item => `
+                  <div class="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(item.name)}</p>
+                        ${item.isDemo ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Exemplo</span>` : ''}
+                        ${item.isRenewedCycle ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Ciclo anterior</span>` : ''}
+                      </div>
+                      <p class="text-xs text-slate-500 mt-0.5">
+                        ${item.packageTotal ? getPackageLabel(item.packageTotal) + ' • ' : ''}
+                        <strong class="text-slate-800">${formatCurrency(item.amount)}</strong>
+                      </p>
+                    </div>
+
+                    <button onclick="openConfirmPaymentModal('${item.targetType}', '${item.id}')"
+                      class="px-3.5 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-bold shadow-xs shrink-0 active:scale-95 transition">
+                      Confirmar Pagamento
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="receipt" class="w-4 h-4 text-rose-500"></i>
+                <span>Despesas & Combustível do Mês (${monthExpenses.length})</span>
+              </h3>
+              <button onclick="openExpenseModal()"
+                class="text-xs font-bold text-rose-600 px-2.5 py-1.5 rounded-xl bg-rose-50 active:scale-95 transition">
+                + Nova
+              </button>
+            </div>
+
+            ${monthExpenses.length === 0 ? `
+              <div class="text-center py-5 space-y-2">
+                <p class="text-sm text-slate-500">Nenhuma despesa lançada neste mês.</p>
+              </div>
+            ` : `
+              <div class="divide-y divide-slate-100">
+                ${monthExpenses.map(exp => {
+                  const style = getCategoryStyle(exp.category);
+                  return `
+                    <div class="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${style.badge}">
+                            <i data-lucide="${style.icon}" class="w-3 h-3 shrink-0"></i>
+                            ${escapeHtml(exp.category)}
+                          </span>
+                          ${exp.distanceKm > 0 ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900">${formatKm(exp.distanceKm)} km</span>` : ''}
+                          ${exp.isDemo ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Exemplo</span>` : ''}
+                        </div>
+                        <p class="text-sm font-bold text-slate-900 mt-1 truncate">${escapeHtml(exp.description)}</p>
+                        <p class="text-xs text-slate-400 mt-0.5">${formatDateBR(exp.date)}</p>
+                      </div>
+
+                      <div class="flex items-center gap-2 shrink-0">
+                        <span class="text-sm font-extrabold text-rose-600">- ${formatCurrency(exp.amount)}</span>
+                        <button onclick="deleteExpense('${exp.id}')"
+                          class="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center active:scale-90 transition"
+                          title="Excluir despesa">
+                          <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i>
+              <span>Pacotes Recebidos no Mês (${paidPackagesThisMonth.length})</span>
+            </h3>
+
+            ${paidPackagesThisMonth.length === 0 ? `
+              <p class="text-sm text-slate-400 text-center py-3">Nenhum recebimento confirmado neste mês ainda.</p>
+            ` : `
+              <div class="divide-y divide-slate-100">
+                ${paidPackagesThisMonth.map(item => `
+                  <div class="py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
+                    <div class="min-w-0 flex-1 space-y-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <p class="text-sm font-bold text-slate-900 truncate">${escapeHtml(item.name)}</p>
+                        ${item.isDemo ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Exemplo</span>` : ''}
+                        ${item.isRenewedCycle ? `<span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Ciclo renovado</span>` : ''}
+                      </div>
+                      <div class="flex items-center gap-2 flex-wrap">
+                        ${getPaymentBadgeHtml('paid', item.paymentMethod)}
+                        <span class="text-[11px] text-slate-400">Confirmado em ${formatDateBR(item.paidDate)}</span>
+                      </div>
+                    </div>
+
+                    <span class="text-sm font-extrabold text-emerald-700 shrink-0">+ ${formatCurrency(item.amount)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          <div class="bg-white rounded-3xl border border-brand-200 p-4 shadow-xs space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <div class="w-9 h-9 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center">
+                  <i data-lucide="sliders" class="w-5 h-5"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-bold text-slate-900">Configurações do Profissional</h3>
+                  <p class="text-[11px] text-slate-500">Veículo, público-alvo e Pix salvos na nuvem</p>
+                </div>
+              </div>
+              <span id="settings-saved-badge" class="opacity-0 transition-opacity duration-300 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                Salvo na nuvem
+              </span>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">Como você chama quem você atende?</label>
+              <div class="grid grid-cols-3 gap-2">
+                ${CLIENT_TERMS.map(term => `
+                  <button type="button" onclick="setClientTerm('${term}')"
+                    class="py-2 rounded-xl text-xs font-bold border transition ${
+                      state.settings.clientTerm === term
+                        ? 'bg-brand-600 text-white border-brand-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }">
+                    ${term}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Consumo do Carro (km/L)</label>
+                <input type="number" step="0.1" min="0.1" id="setting-fuel-consumption"
+                  value="${escapeHtml(state.settings.fuelConsumption)}"
+                  oninput="updateSettingField('fuelConsumption', this.value)"
+                  placeholder="Ex: 10.5"
+                  class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Preço Combustível (R$/L)</label>
+                <input type="number" step="0.01" min="0.1" id="setting-fuel-price"
+                  value="${escapeHtml(state.settings.fuelPrice)}"
+                  oninput="updateSettingField('fuelPrice', this.value)"
+                  placeholder="Ex: 6.19"
+                  class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Cidade Padrão nos Novos Cadastros (opcional)</label>
+              <input type="text" id="setting-base-city"
+                value="${escapeHtml(state.settings.baseCity)}"
+                oninput="updateSettingField('baseCity', this.value)"
+                placeholder="Ex: Presidente Prudente - SP"
+                class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-100">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Minha Chave Pix</label>
+                <input type="text" id="setting-pix-key"
+                  value="${escapeHtml(state.settings.pixKey || '')}"
+                  oninput="updateSettingField('pixKey', this.value)"
+                  placeholder="CPF, telefone, e-mail ou aleatória"
+                  class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Titular / Favorecido Pix</label>
+                <input type="text" id="setting-pix-owner"
+                  value="${escapeHtml(state.settings.pixOwner || '')}"
+                  oninput="updateSettingField('pixOwner', this.value)"
+                  placeholder="Seu nome completo"
+                  class="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm" />
+              </div>
+            </div>
+
+            <button onclick="copyPixKey()"
+              class="w-full py-3.5 px-4 rounded-2xl bg-brand-600 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+              <span>Copiar Chave Pix</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs">
+              <div class="w-10 h-10 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mb-3">
+                <i data-lucide="calendar-check-2" class="w-5 h-5"></i>
+              </div>
+              <p class="text-2xl font-extrabold text-slate-900">${sessionsThisMonth}</p>
+              <p class="text-xs font-medium text-slate-500 mt-0.5">Atendimentos no mês</p>
+            </div>
+
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-xs">
+              <div class="w-10 h-10 rounded-2xl ${pendingRenewals.length > 0 ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'} flex items-center justify-center mb-3">
+                <i data-lucide="repeat" class="w-5 h-5"></i>
+              </div>
+              <p class="text-2xl font-extrabold text-slate-900">${pendingRenewals.length}</p>
+              <p class="text-xs font-medium text-slate-500 mt-0.5">Pacotes pendentes de renovação</p>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="cloud" class="w-5 h-5 text-brand-600"></i>
+                <span>Exportar Relatórios & Backup</span>
+              </h3>
+              <p class="text-xs text-slate-500 mt-1">
+                Seus dados estão sincronizados na nuvem (${escapeHtml(currentUser?.email || '')}).
+              </p>
+            </div>
+
+            <div class="grid grid-cols-1 gap-2.5 pt-1">
+              <button onclick="exportCSV()"
+                class="w-full py-3.5 px-4 rounded-2xl bg-slate-900 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                <span>Exportar Planilha Financeira e KM (CSV)</span>
+              </button>
+
+              <button onclick="exportBackupJSON()"
+                class="w-full py-3.5 px-4 rounded-2xl bg-slate-100 text-slate-800 font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Baixar Cópia de Segurança (JSON)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openConfirmPaymentModal(targetType, id) {
+      let item = null;
+      if (targetType === 'patient') {
+        const p = state.patients.find(x => x.id === id);
+        if (p) item = { name: p.name, amount: p.packageValue };
+      } else {
+        const c = (state.renewedCycles || []).find(x => x.id === id);
+        if (c) item = { name: c.patientName, amount: c.amount };
+      }
+      if (!item) return;
+
+      confirmingPaymentTarget = { type: targetType, id };
+      document.getElementById('confirm-payment-subtitle').textContent = `${item.name} • ${formatCurrency(item.amount)}`;
+      const modal = document.getElementById('modal-confirm-payment');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeConfirmPaymentModal() {
+      confirmingPaymentTarget = null;
+      const modal = document.getElementById('modal-confirm-payment');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function finalizePaymentConfirmation(method) {
+      if (!confirmingPaymentTarget || !currentUser) return;
+      const { type, id } = confirmingPaymentTarget;
+      const today = getTodayDateInput();
+      closeConfirmPaymentModal();
+
+      try {
+        const table = type === 'patient' ? 'pacientes' : 'ciclos_renovados';
+        const { error } = await supabaseClient
+          .from(table)
+          .update({ payment_status: 'paid', payment_method: method, paid_date: today })
+          .eq('id', id)
+          .eq('user_id', currentUser.id);
+        if (error) throw error;
+
+        await loadAllDataFromSupabase(false);
+        showToast(`Pagamento confirmado via ${method}!`);
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao confirmar pagamento.'), true);
+      }
+    }
+
+    function renderExpenseCategoriesPicker() {
+      const container = document.getElementById('expense-categories-picker');
+      container.innerHTML = EXPENSE_CATEGORIES.map(cat => {
+        const active = selectedExpenseCategory === cat;
+        return `
+          <button type="button" onclick="selectExpenseCategory('${cat}')"
+            class="py-2.5 px-3 rounded-2xl text-xs font-bold border text-left transition active:scale-95 ${
+              active ? 'bg-rose-600 text-white border-rose-600 shadow-xs' : 'bg-slate-50 text-slate-700 border-slate-200'
+            }">
+            ${cat}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectExpenseCategory(cat) {
+      selectedExpenseCategory = cat;
+      renderExpenseCategoriesPicker();
+    }
+
+    function openExpenseModal() {
+      document.getElementById('expense-form').reset();
+      document.getElementById('expense-date').value = getTodayDateInput();
+      selectedExpenseCategory = EXPENSE_CATEGORIES[0];
+      renderExpenseCategoriesPicker();
+      const modal = document.getElementById('modal-expense');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeExpenseModal() {
+      const modal = document.getElementById('modal-expense');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function saveExpense(e) {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      const description = document.getElementById('expense-description').value.trim();
+      const amount = Number(document.getElementById('expense-amount').value) || 0;
+      const distanceKm = Number(document.getElementById('expense-distance').value) || 0;
+      const date = document.getElementById('expense-date').value || getTodayDateInput();
+      if (!description || amount <= 0) return;
+
+      const btn = document.getElementById('expense-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Salvando...';
+
+      try {
+        const { error } = await supabaseClient.from('despesas').insert({
+          user_id: currentUser.id,
+          is_demo: false,
+          description,
+          category: selectedExpenseCategory,
+          amount,
+          distance_km: distanceKm,
+          expense_date: date
+        });
+        if (error) throw error;
+
+        closeExpenseModal();
+        await loadAllDataFromSupabase(false);
+        showToast('Despesa salva na nuvem!');
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar despesa.'), true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Salvar Despesa';
+      }
+    }
+
+    async function deleteExpense(expenseId) {
+      const exp = (state.expenses || []).find(item => item.id === expenseId);
+      if (!exp || !currentUser) return;
+      if (!confirm(`Excluir "${exp.description}" (${formatCurrency(exp.amount)})?`)) return;
+
+      try {
+        const { error } = await supabaseClient.from('despesas').delete().eq('id', expenseId).eq('user_id', currentUser.id);
+        if (error) throw error;
+        await loadAllDataFromSupabase(false);
+        showToast('Despesa excluída.');
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao excluir despesa.'), true);
+      }
+    }
+
+    function renderPaymentPickersInModal() {
+      const statusContainer = document.getElementById('payment-status-picker');
+      const methodWrapper = document.getElementById('payment-method-wrapper');
+      const methodContainer = document.getElementById('payment-method-picker');
+
+      statusContainer.innerHTML = [
+        { value: 'paid', label: 'Já Pago (Confirmado)' },
+        { value: 'pending', label: 'Pendente (A Receber)' }
+      ].map(opt => {
+        const active = selectedPaymentStatusForm === opt.value;
+        return `
+          <button type="button" onclick="selectPaymentStatusForm('${opt.value}')"
+            class="py-2.5 px-3 rounded-xl text-xs font-bold border transition active:scale-95 ${
+              active
+                ? (opt.value === 'paid' ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-amber-500 text-white border-amber-500 shadow-xs')
+                : 'bg-white text-slate-600 border-slate-200'
+            }">
+            ${opt.label}
+          </button>
+        `;
+      }).join('');
+
+      if (selectedPaymentStatusForm === 'paid') {
+        methodWrapper.classList.remove('hidden');
+        methodContainer.innerHTML = PAYMENT_METHODS.map(m => {
+          const active = selectedPaymentMethodForm === m;
+          return `
+            <button type="button" onclick="selectPaymentMethodForm('${m}')"
+              class="py-2.5 px-2 rounded-xl text-xs font-bold border transition active:scale-95 ${
+                active ? 'bg-brand-600 text-white border-brand-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200'
+              }">
+              ${m}
+            </button>
+          `;
+        }).join('');
+      } else {
+        methodWrapper.classList.add('hidden');
+      }
+    }
+
+    function selectPaymentStatusForm(status) {
+      selectedPaymentStatusForm = status;
+      if (status === 'paid' && !PAYMENT_METHODS.includes(selectedPaymentMethodForm)) selectedPaymentMethodForm = 'Pix';
+      renderPaymentPickersInModal();
+    }
+
+    function selectPaymentMethodForm(method) {
+      selectedPaymentMethodForm = method;
+      renderPaymentPickersInModal();
+    }
+
+    function renderWeekdaysPicker() {
+      const container = document.getElementById('weekdays-picker');
+      container.innerHTML = WEEKDAY_ORDER.map(day => {
+        const active = selectedDaysForm.includes(day);
+        return `
+          <button type="button" onclick="toggleWeekdayForm('${day}')"
+            class="py-2.5 rounded-xl text-xs font-bold border transition active:scale-95 ${
+              active ? 'bg-brand-600 text-white border-brand-600 shadow-xs' : 'bg-slate-50 text-slate-600 border-slate-200'
+            }">
+            ${day}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function toggleWeekdayForm(day) {
+      if (selectedDaysForm.includes(day)) selectedDaysForm = selectedDaysForm.filter(d => d !== day);
+      else {
+        selectedDaysForm.push(day);
+        selectedDaysForm.sort((a, b) => WEEKDAY_ORDER.indexOf(a) - WEEKDAY_ORDER.indexOf(b));
+      }
+      document.getElementById('weekdays-error').classList.add('hidden');
+      renderWeekdaysPicker();
+    }
+
+    function getDefaultAddressPrefill() {
+      const city = (state.settings?.baseCity || '').trim();
+      return city ? `, ${city}` : '';
+    }
+
+    function handleAddressFocus(input) {
+      const suffix = getDefaultAddressPrefill();
+      if (suffix && input.value === suffix) {
+        setTimeout(() => input.setSelectionRange(0, 0), 10);
+      }
+    }
+
+    function openPatientModal(patientId = null, mode = 'create') {
+      const form = document.getElementById('patient-form');
+      form.reset();
+      document.getElementById('weekdays-error').classList.add('hidden');
+
+      const termSingular = getTermSingular();
+      document.getElementById('label-field-name').textContent = `Nome do ${termSingular} *`;
+
+      const renewBanner = document.getElementById('renew-banner');
+      const submitBtn = document.getElementById('patient-submit-btn');
+
+      if (patientId) {
+        const p = state.patients.find(item => item.id === patientId);
+        if (!p) return;
+
+        const isRenew = mode === 'renew';
+        document.getElementById('field-mode').value = isRenew ? 'renew' : 'edit';
+        document.getElementById('modal-patient-title').textContent = isRenew ? 'Renovar Pacote' : `Editar ${termSingular}`;
+        submitBtn.textContent = isRenew ? 'Confirmar Renovação' : 'Salvar Alterações';
+
+        if (isRenew) {
+          renewBanner.classList.remove('hidden');
+          submitBtn.classList.remove('bg-brand-600');
+          submitBtn.classList.add('bg-emerald-600');
+          selectedPaymentStatusForm = 'paid';
+          selectedPaymentMethodForm = 'Pix';
+        } else {
+          renewBanner.classList.add('hidden');
+          submitBtn.classList.add('bg-brand-600');
+          submitBtn.classList.remove('bg-emerald-600');
+          selectedPaymentStatusForm = p.paymentStatus === 'paid' ? 'paid' : 'pending';
+          selectedPaymentMethodForm = PAYMENT_METHODS.includes(p.paymentMethod) ? p.paymentMethod : 'Pix';
+        }
+
+        document.getElementById('field-id').value = p.id;
+        document.getElementById('field-name').value = p.name;
+        document.getElementById('field-phone').value = p.phone;
+        document.getElementById('field-address').value = p.address || '';
+        document.getElementById('field-distance').value = p.distanceKm > 0 ? p.distanceKm : '';
+        document.getElementById('field-time').value = p.time;
+        document.getElementById('field-package').value = String(p.packageTotal);
+        document.getElementById('field-price').value = p.packageValue;
+        document.getElementById('field-note').value = p.clinicalNote || '';
+        selectedDaysForm = [...(p.days || [])];
+      } else {
+        document.getElementById('field-mode').value = 'create';
+        document.getElementById('modal-patient-title').textContent = `Novo ${termSingular}`;
+        submitBtn.textContent = `Salvar ${termSingular}`;
+        submitBtn.classList.add('bg-brand-600');
+        submitBtn.classList.remove('bg-emerald-600');
+        renewBanner.classList.add('hidden');
+
+        document.getElementById('field-id').value = '';
+        document.getElementById('field-address').value = getDefaultAddressPrefill();
+        document.getElementById('field-distance').value = '';
+        document.getElementById('field-time').value = '09:00';
+        document.getElementById('field-package').value = '8';
+        selectedDaysForm = [getTodayWeekdayCode()];
+        selectedPaymentStatusForm = 'paid';
+        selectedPaymentMethodForm = 'Pix';
+      }
+
+      renderWeekdaysPicker();
+      renderPaymentPickersInModal();
+      const modal = document.getElementById('modal-patient');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closePatientModal() {
+      const modal = document.getElementById('modal-patient');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function savePatient(e) {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      if (selectedDaysForm.length === 0) {
+        document.getElementById('weekdays-error').classList.remove('hidden');
+        return;
+      }
+
+      const id = document.getElementById('field-id').value;
+      const mode = document.getElementById('field-mode').value;
+      const name = document.getElementById('field-name').value.trim();
+      const phone = document.getElementById('field-phone').value.trim();
+      const address = document.getElementById('field-address').value.trim();
+      const distanceKm = Number(document.getElementById('field-distance').value) || 0;
+      const time = document.getElementById('field-time').value;
+      const packageTotal = Number(document.getElementById('field-package').value);
+      const packageValue = Number(document.getElementById('field-price').value) || 0;
+      const clinicalNote = document.getElementById('field-note').value.trim();
+
+      if (!address || address.startsWith(',')) {
+        alert('Informe rua, número, bairro e cidade no campo Endereço Completo.');
+        document.getElementById('field-address').focus();
+        return;
+      }
+
+      const isPaid = selectedPaymentStatusForm === 'paid';
+      const paymentStatus = isPaid ? 'paid' : 'pending';
+      const paymentMethod = isPaid ? (selectedPaymentMethodForm || 'Pix') : '';
+      const today = getTodayDateInput();
+
+      const submitBtn = document.getElementById('patient-submit-btn');
+      const originalBtnText = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Salvando...';
+
+      try {
+        if (id && mode === 'renew') {
+          const prevPatient = state.patients.find(p => p.id === id);
+          if (!prevPatient) return;
+
+          const { error: cycleErr } = await supabaseClient.from('ciclos_renovados').insert({
+            user_id: currentUser.id,
+            is_demo: Boolean(prevPatient.isDemo),
+            paciente_id: prevPatient.id,
+            patient_name: name,
+            package_total: prevPatient.packageTotal,
+            amount: Number(prevPatient.packageValue) || 0,
+            payment_status: prevPatient.paymentStatus || 'paid',
+            payment_method: prevPatient.paymentMethod || 'Pix',
+            paid_date: prevPatient.paymentStatus === 'paid' ? (prevPatient.paidDate || today) : null,
+            cycle_date: today
+          });
+          if (cycleErr) throw cycleErr;
+
+          const { error: updErr } = await supabaseClient
+            .from('pacientes')
+            .update({
+              name, phone, address, distance_km: distanceKm, days: [...selectedDaysForm], time,
+              package_total: packageTotal, completed_sessions: 0, package_value: packageValue,
+              payment_status: paymentStatus, payment_method: paymentMethod, paid_date: isPaid ? today : null,
+              clinical_note: clinicalNote
+            })
+            .eq('id', id).eq('user_id', currentUser.id);
+          if (updErr) throw updErr;
+
+          closePatientModal();
+          await loadAllDataFromSupabase(false);
+          showToast(isPaid ? `Pacote renovado e pago via ${paymentMethod}!` : 'Pacote renovado! Pagamento pendente.');
+        } else if (id) {
+          const prev = state.patients.find(p => p.id === id);
+          const paidDate = isPaid ? (prev?.paidDate || today) : null;
+
+          const { error } = await supabaseClient
+            .from('pacientes')
+            .update({
+              name, phone, address, distance_km: distanceKm, days: [...selectedDaysForm], time,
+              package_total: packageTotal, package_value: packageValue,
+              payment_status: paymentStatus, payment_method: paymentMethod, paid_date: paidDate,
+              clinical_note: clinicalNote
+            })
+            .eq('id', id).eq('user_id', currentUser.id);
+          if (error) throw error;
+
+          closePatientModal();
+          await loadAllDataFromSupabase(false);
+          showToast('Cadastro atualizado na nuvem!');
+        } else {
+          const { error } = await supabaseClient.from('pacientes').insert({
+            user_id: currentUser.id, is_demo: false,
+            name, phone, address, distance_km: distanceKm, days: [...selectedDaysForm], time,
+            package_total: packageTotal, completed_sessions: 0, package_value: packageValue,
+            payment_status: paymentStatus, payment_method: paymentMethod, paid_date: isPaid ? today : null,
+            clinical_note: clinicalNote
+          });
+          if (error) throw error;
+
+          closePatientModal();
+          await loadAllDataFromSupabase(false);
+          showToast(`${getTermSingular()} cadastrado com sucesso!`);
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao salvar na nuvem.'), true);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalBtnText;
+      }
+    }
+
+    async function deletePatient(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p || !currentUser) return;
+      if (!confirm(`Excluir "${p.name}" e todo o histórico de sessões?`)) return;
+
+      try {
+        const { error } = await supabaseClient.from('pacientes').delete().eq('id', patientId).eq('user_id', currentUser.id);
+        if (error) throw error;
+        closeDetailsModal();
+        await loadAllDataFromSupabase(false);
+        showToast('Cadastro excluído.');
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao excluir.'), true);
+      }
+    }
+
+    function openCompleteModal(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p) return;
+
+      completingPatientId = patientId;
+      completeActionType = 'done';
+      absenceDeduct = false;
+
+      document.getElementById('complete-patient-label').textContent =
+        `${p.name} • Sessão ${p.completedSessions + 1} de ${p.packageTotal}`;
+      document.getElementById('complete-note-input').value = '';
+
+      const roundTripKm = (Number(p.distanceKm) || 0) * 2;
+      const roundTripCost = calculateFuelCost(roundTripKm);
+      const autoFuelWrapper = document.getElementById('auto-fuel-checkbox-wrapper');
+
+      if (roundTripKm > 0 && roundTripCost > 0) {
+        autoFuelWrapper.classList.remove('hidden');
+        document.getElementById('complete-auto-fuel').checked = true;
+        document.getElementById('complete-auto-fuel-label').textContent =
+          `Lançar automaticamente ${formatKm(roundTripKm)} km ida/volta (${formatCurrency(roundTripCost)}) nas despesas de combustível do mês`;
+      } else {
+        autoFuelWrapper.classList.add('hidden');
+        document.getElementById('complete-auto-fuel').checked = false;
+      }
+
+      updateCompleteModalUI();
+
+      const modal = document.getElementById('modal-complete');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function setCompleteActionType(type) {
+      completeActionType = type;
+      updateCompleteModalUI();
+    }
+
+    function setAbsenceDeduct(deduct) {
+      absenceDeduct = deduct;
+      updateCompleteModalUI();
+    }
+
+    function updateCompleteModalUI() {
+      const doneBtn = document.getElementById('complete-type-done');
+      const absBtn = document.getElementById('complete-type-absence');
+      const absBox = document.getElementById('absence-deduct-box');
+      const submitBtn = document.getElementById('complete-submit-btn');
+
+      if (completeActionType === 'done') {
+        doneBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-white text-slate-900 shadow-xs transition';
+        absBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 transition';
+        absBox.classList.add('hidden');
+        submitBtn.className = 'flex-1 py-3.5 rounded-2xl bg-emerald-600 text-white font-semibold shadow-sm flex items-center justify-center gap-2 active:scale-95 transition';
+      } else {
+        absBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-white text-amber-800 shadow-xs transition';
+        doneBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 transition';
+        absBox.classList.remove('hidden');
+        submitBtn.className = 'flex-1 py-3.5 rounded-2xl bg-amber-600 text-white font-semibold shadow-sm flex items-center justify-center gap-2 active:scale-95 transition';
+
+        const excBtn = document.getElementById('absence-excused-btn');
+        const chgBtn = document.getElementById('absence-charged-btn');
+        if (!absenceDeduct) {
+          excBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-amber-600 text-white border-amber-600 transition';
+          chgBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white text-amber-900 border-amber-200 transition';
+        } else {
+          chgBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white border-rose-600 transition';
+          excBtn.className = 'py-2 px-2.5 rounded-xl text-xs font-bold bg-white text-amber-900 border-amber-200 transition';
+        }
+      }
+    }
+
+    function closeCompleteModal() {
+      completingPatientId = null;
+      const modal = document.getElementById('modal-complete');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function confirmCompleteSession() {
+      if (!completingPatientId || !currentUser) return;
+      const p = state.patients.find(item => item.id === completingPatientId);
+      if (!p) return;
+
+      const noteInput = document.getElementById('complete-note-input').value.trim();
+      const shouldIncrement = completeActionType === 'done' || (completeActionType === 'absence' && absenceDeduct);
+      const newCount = shouldIncrement ? Number(p.completedSessions) + 1 : Number(p.completedSessions);
+
+      let finalNote = noteInput;
+      if (completeActionType === 'done') {
+        finalNote = noteInput || 'Atendimento realizado sem observações adicionais.';
+      } else {
+        const tag = absenceDeduct ? '[Falta descontada do pacote]' : '[Falta abonada / a repor]';
+        finalNote = noteInput ? `${tag} ${noteInput}` : tag;
+      }
+
+      const autoLogFuel = completeActionType === 'done' && document.getElementById('complete-auto-fuel').checked;
+      const roundTripKm = (Number(p.distanceKm) || 0) * 2;
+      const roundTripCost = calculateFuelCost(roundTripKm);
+
+      const btn = document.getElementById('complete-submit-btn');
+      btn.disabled = true;
+
+      try {
+        const { error: histErr } = await supabaseClient.from('sessoes_historico').insert({
+          user_id: currentUser.id,
+          paciente_id: p.id,
+          session_date: new Date().toISOString(),
+          note: finalNote
+        });
+        if (histErr) throw histErr;
+
+        if (shouldIncrement) {
+          const { error: pacErr } = await supabaseClient
+            .from('pacientes')
+            .update({ completed_sessions: newCount })
+            .eq('id', p.id)
+            .eq('user_id', currentUser.id);
+          if (pacErr) throw pacErr;
+        }
+
+        if (autoLogFuel && roundTripKm > 0 && roundTripCost > 0) {
+          await supabaseClient.from('despesas').insert({
+            user_id: currentUser.id,
+            is_demo: false,
+            description: `Deslocamento - ${p.name} (${formatKm(roundTripKm)} km ida e volta)`,
+            category: 'Combustível/Deslocamento',
+            amount: Number(roundTripCost.toFixed(2)),
+            distance_km: Number(roundTripKm.toFixed(1)),
+            expense_date: getTodayDateInput()
+          });
+        }
+
+        closeCompleteModal();
+        await loadAllDataFromSupabase(false);
+        showToast(
+          completeActionType === 'done'
+            ? `Sessão ${newCount}/${p.packageTotal} concluída!`
+            : (absenceDeduct ? 'Falta registrada e descontada.' : 'Falta abonada registrada no histórico.')
+        );
+      } catch (err) {
+        console.error(err);
+        showToast('Erro: ' + formatSupabaseError(err, 'falha ao registrar.'), true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function openDetailsModal(patientId) {
+      const p = state.patients.find(item => item.id === patientId);
+      if (!p) return;
+
+      document.getElementById('details-name').textContent = p.name;
+      document.getElementById('details-sub').textContent = `${(p.days || []).join('/')} às ${p.time}`;
+
+      const history = Array.isArray(p.history) ? p.history : [];
+      const body = document.getElementById('details-body');
+      const showRenewalActions = isPatientPendingRenewal(p);
+      const isCompletedPkg = p.completedSessions >= p.packageTotal;
+      const fullAddress = getFullAddress(p);
+
+      const roundTripKm = (Number(p.distanceKm) || 0) * 2;
+      const costPerVisit = calculateFuelCost(roundTripKm);
+      const totalPackageFuel = costPerVisit * Number(p.packageTotal || 1);
+      const netPackageProfit = Number(p.packageValue || 0) - totalPackageFuel;
+
+      body.innerHTML = `
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-100 space-y-2 text-sm">
+          <div class="flex justify-between gap-3">
+            <span class="text-slate-500 shrink-0">Endereço:</span>
+            <span class="font-medium text-slate-700 text-right">${escapeHtml(fullAddress)}</span>
+          </div>
+          <div class="flex justify-between gap-3">
+            <span class="text-slate-500 shrink-0">Pacote:</span>
+            <span class="font-bold text-slate-800 text-right">${getPackageLabel(p.packageTotal)} (${formatCurrency(p.packageValue)})</span>
+          </div>
+          ${roundTripKm > 0 ? `
+            <div class="flex justify-between gap-3">
+              <span class="text-slate-500 shrink-0">Deslocamento (ida/volta):</span>
+              <span class="font-semibold text-amber-800 text-right">${formatKm(roundTripKm)} km/visita (~${formatCurrency(costPerVisit)})</span>
+            </div>
+            <div class="flex justify-between gap-3">
+              <span class="text-slate-500 shrink-0">Lucro líquido do pacote:</span>
+              <span class="font-bold text-emerald-700 text-right">${formatCurrency(netPackageProfit)} (após ~${formatCurrency(totalPackageFuel)} de combustível)</span>
+            </div>
+          ` : ''}
+          <div class="flex justify-between items-center gap-3">
+            <span class="text-slate-500 shrink-0">Recebimento:</span>
+            <span>${getPaymentBadgeHtml(p.paymentStatus, p.paymentMethod)}</span>
+          </div>
+          ${p.paymentStatus === 'paid' && p.paidDate ? `
+            <div class="flex justify-between gap-3">
+              <span class="text-slate-500 shrink-0">Data Pagamento:</span>
+              <span class="font-medium text-slate-700 text-right">${formatDateBR(p.paidDate)}</span>
+            </div>
+          ` : ''}
+          <div class="flex justify-between gap-3">
+            <span class="text-slate-500 shrink-0">Progresso:</span>
+            <span class="font-bold text-brand-700">${p.completedSessions} de ${p.packageTotal}</span>
+          </div>
+          ${p.clinicalNote ? `
+            <div class="pt-1.5 border-t border-slate-200/70">
+              <span class="text-slate-500 block text-xs mb-0.5">Observação / Ficha:</span>
+              <p class="text-slate-800 text-xs leading-relaxed">${escapeHtml(p.clinicalNote)}</p>
+            </div>
+          ` : ''}
+        </div>
+
+        ${p.paymentStatus !== 'paid' ? `
+          <button onclick="closeDetailsModal(); openConfirmPaymentModal('patient', '${p.id}')"
+            class="w-full py-3.5 px-4 rounded-2xl bg-amber-500 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-xs active:scale-95 transition">
+            <i data-lucide="check-square" class="w-4 h-4"></i>
+            <span>Confirmar Pagamento (${formatCurrency(p.packageValue)})</span>
+          </button>
+        ` : ''}
+
+        ${showRenewalActions ? `
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="closeDetailsModal(); openPatientModal('${p.id}', 'renew')"
+              class="py-3.5 px-3 rounded-2xl ${isCompletedPkg ? 'bg-rose-600 text-white' : 'bg-amber-50 text-amber-900 border border-amber-300'} font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition">
+              <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+              <span>Renovar Pacote</span>
+            </button>
+
+            <button onclick="sendPixWhatsApp('${p.id}')"
+              class="py-3.5 px-3 rounded-2xl bg-brand-600 text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition">
+              <i data-lucide="qr-code" class="w-4 h-4 shrink-0"></i>
+              <span>Cobrar / Pix</span>
+            </button>
+          </div>
+        ` : ''}
+
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+            Histórico de Sessões (${history.length})
+          </h4>
+          ${history.length === 0 ? `
+            <p class="text-sm text-slate-400 text-center py-4">Nenhuma sessão registrada ainda.</p>
+          ` : `
+            <div class="space-y-2.5">
+              ${history.map((item, idx) => {
+                const d = new Date(item.date);
+                const formatted = isNaN(d.getTime())
+                  ? ''
+                  : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+                return `
+                  <div class="p-3 rounded-2xl border border-slate-100 bg-white shadow-2xs">
+                    <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                      <span class="font-bold text-slate-700">Registro #${history.length - idx}</span>
+                      <span>${formatted}</span>
+                    </div>
+                    <p class="text-sm text-slate-700">${escapeHtml(item.note)}</p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <div class="pt-2 flex gap-2">
+          <button onclick="closeDetailsModal(); openPatientModal('${p.id}', 'edit')"
+            class="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-semibold text-sm flex items-center justify-center gap-1.5">
+            <i data-lucide="pencil" class="w-4 h-4"></i> Editar
+          </button>
+          <button onclick="deletePatient('${p.id}')"
+            class="py-3 px-4 rounded-2xl bg-rose-50 text-rose-600 font-semibold text-sm flex items-center justify-center gap-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Excluir
+          </button>
+        </div>
+      `;
+
+      const modal = document.getElementById('modal-details');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeDetailsModal() {
+      const modal = document.getElementById('modal-details');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function escapeCsvCell(value) {
+      const str = value === null || value === undefined ? '' : String(value);
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+
+    function downloadTextFile(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportCSV() {
+      const rows = [
+        ['Tipo', 'Nome / Descrição', 'Categoria / Meio', 'Status', 'Data', 'KM Rodados', 'Valor (R$)', 'Sessões']
+      ];
+
+      state.patients.forEach(p => {
+        rows.push([
+          'Entrada (Pacote)',
+          p.name,
+          p.paymentStatus === 'paid' ? (p.paymentMethod || 'Pix') : 'A definir',
+          p.paymentStatus === 'paid' ? 'Pago' : 'Pendente',
+          p.paidDate ? formatDateBR(p.paidDate) : '',
+          '',
+          Number(p.packageValue || 0).toFixed(2).replace('.', ','),
+          `${p.completedSessions}/${p.packageTotal}`
+        ]);
+      });
+
+      (state.renewedCycles || []).forEach(c => {
+        rows.push([
+          'Entrada (Ciclo Renovado)',
+          c.patientName,
+          c.paymentStatus === 'paid' ? (c.paymentMethod || 'Pix') : 'A definir',
+          c.paymentStatus === 'paid' ? 'Pago' : 'Pendente',
+          c.paidDate ? formatDateBR(c.paidDate) : formatDateBR(c.date),
+          '',
+          Number(c.amount || 0).toFixed(2).replace('.', ','),
+          c.packageTotal ? `${c.packageTotal}/${c.packageTotal}` : ''
+        ]);
+      });
+
+      (state.expenses || []).forEach(exp => {
+        rows.push([
+          'Saída (Despesa)',
+          exp.description,
+          exp.category,
+          'Pago',
+          formatDateBR(exp.date),
+          exp.distanceKm > 0 ? Number(exp.distanceKm).toFixed(1).replace('.', ',') : '',
+          `-${Number(exp.amount || 0).toFixed(2).replace('.', ',')}`,
+          ''
+        ]);
+      });
+
+      const csvContent = '\uFEFF' + rows.map(r => r.map(escapeCsvCell).join(';')).join('\r\n');
+      const today = getTodayDateInput();
+      downloadTextFile(csvContent, `fisiorota-financeiro-${today}.csv`, 'text/csv;charset=utf-8;');
+      showToast('Planilha CSV exportada!');
+    }
+
+    function exportBackupJSON() {
+      const payload = JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        userEmail: currentUser?.email || '',
+        ...state
+      }, null, 2);
+      const today = getTodayDateInput();
+      downloadTextFile(payload, `fisiorota-backup-${today}.json`, 'application/json');
+      showToast('Backup JSON baixado!');
+    }
+
+    async function bootstrapApp() {
+      lucide.createIcons();
+
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_OUT') {
+          unsubscribeRealtime();
+          currentUser = null;
+          showAuthScreen();
+        } else if (event === 'SIGNED_IN' && session?.user && (!currentUser || currentUser.id !== session.user.id)) {
+          onUserAuthenticated(session.user);
+        }
+      });
+
+      try {
+        const { data: { session } } = await supabaseClient.auth.getSession();
+        if (session?.user) await onUserAuthenticated(session.user);
+        else showAuthScreen();
+      } catch (err) {
+        console.error('Erro ao verificar sessão:', err);
+        showAuthScreen();
+      }
+    }
+
+    bootstrapApp();
+  </script>
+</body>
+</html>
