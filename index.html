@@ -243,12 +243,15 @@
             class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-base" />
         </div>
 
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 mb-1.5">Endereço Completo (Rua, Número, Bairro, Cidade) *</label>
-          <input type="text" id="field-address" required onfocus="handleAddressFocus(this)"
-            placeholder="Rua, Número, Bairro, Cidade - UF"
+        <div class="relative">
+          <label class="block text-sm font-semibold text-slate-700 mb-1.5">Endereço Completo (Busca tipo Waze) *</label>
+          <input type="text" id="field-address" required autocomplete="off"
+            onfocus="handleAddressFocus(this)"
+            oninput="handleAddressAutocompleteInput(this.value)"
+            placeholder="Digite rua, número e cidade..."
             class="w-full px-4 py-3 rounded-2xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 text-base" />
-          <p class="text-[11px] text-slate-400 mt-1">Informe rua, número, bairro e cidade para abrir direto no Maps/Waze e calcular a rota.</p>
+          <div id="address-suggestions" class="hidden absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-200 rounded-2xl shadow-xl max-h-60 overflow-y-auto divide-y divide-slate-100"></div>
+          <p id="address-hint" class="text-[11px] text-slate-400 mt-1">Digite para ver sugestões automáticas e calcular a rota exata pelas ruas.</p>
         </div>
 
         <div class="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-2">
@@ -792,6 +795,8 @@
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     })();
     let receiptPatientId = null;
+    let selectedAddressCoords = null;
+    let addressAutocompleteTimer = null;
 
     function getTermSingular() {
       return state.settings?.clientTerm || 'Paciente';
@@ -893,7 +898,7 @@
         expenses: [],
         renewedCycles: [],
         hasDemoData: false,
-        settings: { pixKey: '', pixOwner: '', clientTerm: 'Paciente', baseCity: '', fuelConsumption: 10, fuelPrice: 6.19 }
+        settings: { pixKey: '', pixOwner: '', professionalReg: '', clientTerm: 'Paciente', baseCity: '', fuelConsumption: 10, fuelPrice: 6.19 }
       };
       showAuthScreen();
     }
@@ -1496,6 +1501,32 @@
       window.open(url, '_blank', 'noopener,noreferrer');
     }
 
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 2) {
+      const words = String(text || '').split(/\s+/);
+      let line = '';
+      let lineCount = 0;
+
+      for (let i = 0; i < words.length; i++) {
+        const testLine = line ? `${line} ${words[i]}` : words[i];
+        const metrics = ctx.measureText(testLine);
+        if (metrics.width > maxWidth && line) {
+          ctx.fillText(line, x, y + lineCount * lineHeight);
+          line = words[i];
+          lineCount++;
+          if (lineCount >= maxLines - 1) {
+            const rest = [line, ...words.slice(i + 1)].join(' ');
+            ctx.fillText(rest.length > 62 ? rest.slice(0, 59) + '...' : rest, x, y + lineCount * lineHeight);
+            return;
+          }
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) {
+        ctx.fillText(line, x, y + lineCount * lineHeight);
+      }
+    }
+
     async function shareOrDownloadReceiptImage() {
       const { profName, profReg, amount, dateStr, service, clientName, payMethod } = getReceiptData();
       const canvas = document.createElement('canvas');
@@ -1525,10 +1556,7 @@
       ctx.fillStyle = '#1e293b';
       ctx.font = '22px sans-serif';
       ctx.fillText(`Recebi de: ${clientName}`, 44, 262);
-      ctx.fillText(`Referente a: ${service.slice(0, 58)}`, 44, 304);
-      if (service.length > 58) {
-        ctx.fillText(service.slice(58, 116), 44, 336);
-      }
+      wrapCanvasText(ctx, `Referente a: ${service}`, 44, 304, 812, 32, 2);
       ctx.fillText(`Data do pagamento: ${formatDateBR(dateStr)}`, 44, 382);
 
       ctx.strokeStyle = '#cbd5e1';
@@ -1609,15 +1637,126 @@
       });
     }
 
-    async function geocodeAddress(address) {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`;
-      const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
-      if (!res.ok) throw new Error('Falha ao localizar endereço no mapa.');
-      const data = await res.json();
-      if (!Array.isArray(data) || data.length === 0) {
-        throw new Error('Endereço não encontrado no mapa. Inclua rua, número e cidade.');
+    function formatPhotonFeatureAddress(props) {
+      const streetPart = [props.street || props.name, props.housenumber].filter(Boolean).join(', ');
+      const district = props.district || props.suburb || '';
+      const cityState = [props.city || props.town || props.village, props.state].filter(Boolean).join(' - ');
+      return [streetPart, district, cityState].filter(Boolean).join(', ');
+    }
+
+    function hideAddressSuggestions() {
+      const box = document.getElementById('address-suggestions');
+      if (box) box.classList.add('hidden');
+    }
+
+    function handleAddressAutocompleteInput(value) {
+      selectedAddressCoords = null;
+      clearTimeout(addressAutocompleteTimer);
+
+      const q = (value || '').trim();
+      const box = document.getElementById('address-suggestions');
+      if (!box) return;
+
+      if (q.length < 4 || q.startsWith(',')) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
       }
-      return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+
+      addressAutocompleteTimer = setTimeout(async () => {
+        try {
+          const baseCity = (state.settings?.baseCity || '').trim();
+          const searchQ = baseCity && !q.toLowerCase().includes(baseCity.split('-')[0].trim().toLowerCase())
+            ? `${q}, ${baseCity}`
+            : q;
+
+          const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(searchQ)}&limit=5&lang=pt`;
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const data = await res.json();
+          const features = Array.isArray(data.features) ? data.features : [];
+
+          if (features.length === 0) {
+            box.innerHTML = `<div class="p-3 text-xs text-slate-400">Nenhum endereço sugerido. Tente digitar rua e cidade.</div>`;
+            box.classList.remove('hidden');
+            return;
+          }
+
+          box.innerHTML = features.map((f, idx) => {
+            const props = f.properties || {};
+            const label = formatPhotonFeatureAddress(props);
+            const [lon, lat] = f.geometry?.coordinates || [0, 0];
+            const subtitle = [props.postcode ? `CEP ${props.postcode}` : '', props.country || ''].filter(Boolean).join(' • ');
+            return `
+              <button type="button"
+                onclick='selectSuggestedAddress(${JSON.stringify(label)}, ${Number(lat)}, ${Number(lon)})'
+                class="w-full text-left px-3.5 py-2.5 hover:bg-brand-50 active:bg-brand-100 transition flex items-start gap-2.5">
+                <i data-lucide="map-pin" class="w-4 h-4 text-brand-600 mt-0.5 shrink-0"></i>
+                <div class="min-w-0">
+                  <p class="text-xs font-bold text-slate-800 truncate">${escapeHtml(label)}</p>
+                  ${subtitle ? `<p class="text-[10px] text-slate-400">${escapeHtml(subtitle)}</p>` : ''}
+                </div>
+              </button>
+            `;
+          }).join('');
+          box.classList.remove('hidden');
+          safeCreateIcons();
+        } catch (err) {
+          console.warn('Autocomplete falhou:', err);
+        }
+      }, 320);
+    }
+
+    function selectSuggestedAddress(label, lat, lon) {
+      const input = document.getElementById('field-address');
+      if (input) input.value = label;
+      selectedAddressCoords = { lat, lon };
+      hideAddressSuggestions();
+      showToast('Endereço localizado! Agora clique em "Medir do meu GPS".');
+    }
+
+    document.addEventListener('click', (e) => {
+      const input = document.getElementById('field-address');
+      const box = document.getElementById('address-suggestions');
+      if (box && input && !box.contains(e.target) && e.target !== input) {
+        box.classList.add('hidden');
+      }
+    });
+
+    async function geocodeAddress(address) {
+      const cleanAddr = (address || '').trim();
+      const baseCity = (state.settings?.baseCity || '').trim();
+
+      // 1. Tenta Photon (rápido e tolerante a falta de vírgulas)
+      try {
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanAddr)}&limit=1&lang=pt`;
+        const pRes = await fetch(photonUrl);
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          const feat = pData?.features?.[0];
+          if (feat && feat.geometry?.coordinates) {
+            return { lat: feat.geometry.coordinates[1], lon: feat.geometry.coordinates[0] };
+          }
+        }
+      } catch (e) {}
+
+      // 2. Fallback: Nominatim com o endereço digitado (e depois com cidade padrão)
+      const candidates = [cleanAddr];
+      if (baseCity && !cleanAddr.toLowerCase().includes(baseCity.split('-')[0].trim().toLowerCase())) {
+        candidates.push(`${cleanAddr}, ${baseCity}`);
+      }
+
+      for (const q of candidates) {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, { headers: { 'Accept-Language': 'pt-BR' } });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) };
+        }
+      }
+
+      throw new Error('Endereço não encontrado no mapa. Selecione uma opção da lista ao digitar ou inclua rua, número e cidade.');
     }
 
     async function getDrivingDistanceKm(origin, dest) {
@@ -1643,7 +1782,10 @@
       btn.innerHTML = `<span>Calculando...</span>`;
 
       try {
-        const [origin, dest] = await Promise.all([getBrowserPosition(), geocodeAddress(addr)]);
+        const destPromise = selectedAddressCoords
+          ? Promise.resolve(selectedAddressCoords)
+          : geocodeAddress(addr);
+        const [origin, dest] = await Promise.all([getBrowserPosition(), destPromise]);
         const km = await getDrivingDistanceKm(origin, dest);
         document.getElementById('field-distance').value = km;
         showToast(`Distância calculada: ${formatKm(km)} km (somente ida)!`);
@@ -3170,6 +3312,8 @@
     function openPatientModal(patientId = null, mode = 'create') {
       const form = document.getElementById('patient-form');
       form.reset();
+      selectedAddressCoords = null;
+      hideAddressSuggestions();
       document.getElementById('weekdays-error').classList.add('hidden');
 
       const termSingular = getTermSingular();
@@ -3238,6 +3382,7 @@
     }
 
     function closePatientModal() {
+      hideAddressSuggestions();
       const modal = document.getElementById('modal-patient');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -3291,8 +3436,8 @@
             patient_name: name,
             package_total: prevPatient.packageTotal,
             amount: Number(prevPatient.packageValue) || 0,
-            payment_status: prevPatient.paymentStatus || 'paid',
-            payment_method: prevPatient.paymentMethod || 'Pix',
+            payment_status: prevPatient.paymentStatus || 'pending',
+            payment_method: prevPatient.paymentStatus === 'paid' ? (prevPatient.paymentMethod || 'Pix') : '',
             paid_date: prevPatient.paymentStatus === 'paid' ? (prevPatient.paidDate || today) : null,
             cycle_date: today
           });
@@ -3753,7 +3898,6 @@
         return;
       }
 
-      // Garante que nunca fique travado mais de 4 segundos na tela de carregamento
       const safetyTimer = setTimeout(() => {
         const loadingEl = document.getElementById('loading-screen');
         if (loadingEl && !loadingEl.classList.contains('hidden')) {
